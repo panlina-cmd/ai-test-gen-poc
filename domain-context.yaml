@@ -1,0 +1,59 @@
+service: fprtckt
+domain: Flight pricing, fare calculation, and campaign discount rules
+test_framework: karate
+karate_conventions:
+  feature_path: "service-test/src/test/java/fprtckt/{serviceName}/{operation}/{operation}.feature"
+  ai_generated_subpath: "service-test/src/test/java/fprtckt/ai-generated/req-{requirement_id}/"
+  base_url_var: "fprtckt.host"
+  required_tag: "@fprtckt"
+  ai_generated_extra_tags:
+    - "@ai-generated"
+    - "@req-{requirement_id}"
+  reusable_pattern: |
+    Common scenarios are factored into `reusable.feature` per operation.
+    AI generation should reference existing reusables when applicable
+    via:  call read('reusable.feature@scenarioName=<name>')
+
+key_concepts:
+  - fare
+  - tax
+  - surcharge
+  - currency
+  - route
+  - pax (passenger)
+  - subclass
+  - tripType (OW / RT)
+  - searchForm
+  - routeN
+  - campaign
+  - discount
+
+api_base_paths:
+  - /api/pricing/
+  - /api/campaign/
+  - /api/rules/
+
+invariants:
+  - "totalFare = baseFare + tax + surcharge + serviceFee"
+  - "fare > 0 for all valid inputs"
+  - "same input produces same output (idempotent)"
+  - "campaign discount applies only when ALL configured conditions match (no partial match)"
+  - "route N matching is direction-sensitive (CGK-SIN != SIN-CGK)"
+
+negative_test_dimensions:
+  - invalid_input_format
+  - missing_required_field
+  - boundary_value_min
+  - boundary_value_max
+  - direction_mismatch
+  - subclass_mismatch
+  - currency_mismatch
+
+prompt_hints: |
+  When acceptance criteria are NOT explicitly listed (e.g. the task
+  description is a free-form PRD or design discussion), the LLM should:
+    1. Extract testable behaviors as numbered ACs (output them in PR body).
+    2. Generate one Scenario per AC.
+    3. Add at least 1 negative scenario per AC where applicable.
+    4. Always include a Background that sets `* url fprtckt.host` and
+       reads request data from a co-located JSON file.

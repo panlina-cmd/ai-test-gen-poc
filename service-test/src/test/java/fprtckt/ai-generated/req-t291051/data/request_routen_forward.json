@@ -1,0 +1,18 @@
+{
+  "campaignId": "CAMP-DEMO-ROUTEN-CGKSIN",
+  "campaignRule": {
+    "type": "routeNSign",
+    "tripType": "ROUND_TRIP",
+    "routes": [
+      { "n": 1, "origin": "CGK", "destination": "SIN" },
+      { "n": 2, "origin": "SIN", "destination": "CGK" }
+    ]
+  },
+  "search": {
+    "tripType": "ROUND_TRIP",
+    "legs": [
+      { "n": 1, "origin": "CGK", "destination": "SIN", "subclass": "Y" },
+      { "n": 2, "origin": "SIN", "destination": "CGK", "subclass": "Y" }
+    ]
+  }
+}

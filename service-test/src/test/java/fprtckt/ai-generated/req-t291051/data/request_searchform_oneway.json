@@ -1,0 +1,14 @@
+{
+  "campaignId": "CAMP-DEMO-CGKSIN-RT",
+  "campaignRule": {
+    "type": "searchFormCondition",
+    "tripType": "ROUND_TRIP",
+    "searchForm": "CGK-SIN | SIN-CGK"
+  },
+  "search": {
+    "tripType": "ONE_WAY",
+    "legs": [
+      { "origin": "CGK", "destination": "SIN" }
+    ]
+  }
+}
