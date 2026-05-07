@@ -13,14 +13,15 @@ Lark Task ──poll/event──▶ Test Gen Service ──▶ GitHub Draft PR �
 > 1. **[`docs/EXEC-SUMMARY.md`](docs/EXEC-SUMMARY.md)** — one-pager (5-min read)
 > 2. **[`docs/AI-Testing-Technical-Design.md`](docs/AI-Testing-Technical-Design.md) §0 + §11.5** — Executive Summary & Decision Points
 > 3. **[`docs/DEMO-SCRIPT.md`](docs/DEMO-SCRIPT.md)** — 25-min walkthrough script
-> 4. **[Draft PR #1573](https://github.com/traveloka/fpr-fprtckt/pull/1573)** — the actual output
+> 4. **[`docs/MULTI-AGENT-PLAYWRIGHT-PLAN.md`](docs/MULTI-AGENT-PLAYWRIGHT-PLAN.md)** — landing plan for the AISD multi-agent (Claude + Playwright) case study cited below
+> 5. **[Draft PR #1573](https://github.com/traveloka/fpr-fprtckt/pull/1573)** — the actual output
 
 ## Why this POC matters (in 2026 numbers)
 
 | | |
 | --- | --- |
 | Best-in-class enterprise reduction in test creation effort | **-90%** (Trusted Shops / BrowserStack) |
-| Best-in-class regression cycle reduction | **3 weeks → 4 hours (-98%)** (B2B SaaS / Claude+Playwright) |
+| Best-in-class regression cycle reduction | **3 weeks → 4 hours (-98%)** (B2B SaaS / Claude+Playwright) — landing plan: [docs/MULTI-AGENT-PLAYWRIGHT-PLAN.md](docs/MULTI-AGENT-PLAYWRIGHT-PLAN.md) |
 | Production bug reduction in same case | **-65%** |
 | Academic SOTA for req-driven test generation | **89%** valid scripts (APITestGenie 2026) |
 | AI testing market CAGR 2024 → 2034 | **27.5%** ($57B → $653B) |
