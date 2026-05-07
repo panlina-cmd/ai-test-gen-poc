@@ -164,7 +164,7 @@ The Test Gen Service is a thin adapter: parse trigger → load prompt template (
 
 #### 1A.2 Service Skeleton (FastAPI sample)
 
-Full code in [POC repo `tools/test_gen/poc.py`](tools/test_gen/poc.py). The webhook handler must:
+Full code in [POC repo `tools/test_gen/poc.py`](https://github.com/panlina-cmd/ai-test-gen-poc/blob/main/tools/test_gen/poc.py). The webhook handler must:
 
 ```python
 @app.post("/webhook/meegle")
@@ -629,11 +629,11 @@ This document was last validated against a real run on `2026-05-07`. Artifacts:
 
 | Artifact | Location |
 | --- | --- |
-| POC repo (poller, prompt template, domain context) | `~/IdeaProjects/ai-test-gen-poc/` (also pushed to a personal GitHub repo for sharing) |
+| POC repo (poller, prompt template, domain context) | https://github.com/panlina-cmd/ai-test-gen-poc |
 | Lark task used as input | [`t291051 [Campaign Support] Search Form Condition Type or Route N sign`](https://applink.larksuite.com/client/todo/detail?guid=b08d81ca-1a06-4eb0-af52-ab620a925648&suite_entity_num=t291051) |
-| Generated tests (in target repo) | `traveloka/fpr-fprtckt` branch `ai-tests/req-t291051`, path `service-test/.../fprtckt/campaignRulesService/ai-generated/req-t291051/` |
-| Draft PR | https://github.com/traveloka/fpr-fprtckt/compare/master...ai-tests/req-t291051 |
-| Updated design doc | `~/Documents/AI-Testing-Technical-Design.md` (this file) |
+| Generated tests (in target repo) | `traveloka/fpr-fprtckt` branch `ai-tests/req-t291051`, path `service-test/src/test/java/fprtckt/campaignRulesService/ai-generated/req-t291051/` |
+| Draft PR | https://github.com/traveloka/fpr-fprtckt/pull/1573 |
+| Updated design doc | this file (also at `~/Documents/AI-Testing-Technical-Design.md`) |
 
 **What the POC validated (Stage 1A only):**
 
