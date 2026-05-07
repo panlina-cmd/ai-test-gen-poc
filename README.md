@@ -1,20 +1,36 @@
 # AI Test Gen POC — Lark Task → Karate Tests → PR
 
-End-to-end POC implementing **Stage 1A** of the
-[AI Testing Technical Design](https://example/AI-Testing-Technical-Design.md):
-turn a Lark Task (free-form requirement / AC list) into a reviewable Draft
-PR with Karate test scaffolding.
+End-to-end POC implementing **Stage 1A** of the [AI Testing Technical Design](docs/AI-Testing-Technical-Design.md):
+turn a Lark Task (free-form requirement / AC list) into a reviewable Draft PR with Karate test scaffolding.
 
 ```
-Lark Task ──poll/event──▶ Test Gen Service ──▶ GitHub PR ──merged──▶ Lark Task closed
+Lark Task ──poll/event──▶ Test Gen Service ──▶ GitHub Draft PR ──reviewed──▶ Lark Task closed
 ```
 
-## Why this POC
+## For leaders / first-time readers
 
-Most teams don't have Meegle webhooks wired yet. We can validate the AI
-test-generation quality *today* by using Lark Task as both the trigger
-source and the human review surface. Once quality is good enough, the
-trigger flips to Meegle without changing the rest.
+> Read these in order:
+> 1. **[`docs/EXEC-SUMMARY.md`](docs/EXEC-SUMMARY.md)** — one-pager (5-min read)
+> 2. **[`docs/AI-Testing-Technical-Design.md`](docs/AI-Testing-Technical-Design.md) §0 + §11.5** — Executive Summary & Decision Points
+> 3. **[`docs/DEMO-SCRIPT.md`](docs/DEMO-SCRIPT.md)** — 25-min walkthrough script
+> 4. **[Draft PR #1573](https://github.com/traveloka/fpr-fprtckt/pull/1573)** — the actual output
+
+## Why this POC matters (in 2026 numbers)
+
+| | |
+| --- | --- |
+| Best-in-class enterprise reduction in test creation effort | **-90%** (Trusted Shops / BrowserStack) |
+| Best-in-class regression cycle reduction | **3 weeks → 4 hours (-98%)** (B2B SaaS / Claude+Playwright) |
+| Production bug reduction in same case | **-65%** |
+| Academic SOTA for req-driven test generation | **89%** valid scripts (APITestGenie 2026) |
+| AI testing market CAGR 2024 → 2034 | **27.5%** ($57B → $653B) |
+| % of testers globally already using AI test gen | **~40%** (Avo 2026) |
+
+We're choosing **build-our-own** for Stage 1A (see design doc §9.3) because tests must live in our repos, plug into Meegle/Lark/GitHub Enterprise natively, and stay LLM-agnostic — none of which the vendor SaaS tools (testRigor / Mabl / Functionize) do.
+
+## Why Lark Task as the trigger
+
+Most teams don't have Meegle webhooks wired yet. We validate the AI test-generation quality *today* using Lark Task as both the trigger source and the human review surface. Once quality is good enough, the trigger flips to Meegle without changing the rest.
 
 ## Live demo run (2026-05-07)
 
@@ -35,11 +51,15 @@ Draft PR body: [docs/PR-BODY-DRAFT.md](docs/PR-BODY-DRAFT.md)
 
 ```
 ai-test-gen-poc/
+├── README.md                     # ← you are here
 ├── domain-context.yaml           # fprtckt invariants & conventions (LLM input)
 ├── copilot-instructions.md       # repo-level rules for any AI coding agent
 ├── docs/
-│   ├── POC-RUN-LOG.md            # full trace of the 2026-05-07 run
-│   └── PR-BODY-DRAFT.md          # PR body template (used by handoff.sh)
+│   ├── AI-Testing-Technical-Design.md   # full framework design
+│   ├── EXEC-SUMMARY.md                  # one-pager for leadership
+│   ├── DEMO-SCRIPT.md                   # 25-min meeting walkthrough
+│   ├── POC-RUN-LOG.md                   # full trace of the 2026-05-07 run
+│   └── PR-BODY-DRAFT.md                 # PR body template (used by handoff.sh)
 ├── service-test/                  # mirrors fprtckt's layout for reference
 │   └── src/test/java/fprtckt/ai-generated/req-t291051/
 │       ├── searchFormCondition.feature

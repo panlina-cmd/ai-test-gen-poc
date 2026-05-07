@@ -6,6 +6,27 @@
 
 ---
 
+## 0. Executive Summary
+
+**The opportunity.** AI test generation has crossed the chasm in 2026: BrowserStack's case study shows Trusted Shops cutting test creation effort by 90%; an insurance enterprise hit 80% with CoTester; a B2B SaaS reduced regression from 3 weeks to 4 hours (98%) while seeing a 65% drop in production bugs. The market is projected to grow from $57.5B (2024) to $653B (2034) at 27.5% CAGR. This is no longer experimental.
+
+**The gap.** Current Traveloka pricing-services testing has three structural problems: (1) ~50% automated coverage with QA as the bottleneck for releases; (2) requirements live in Meegle but tests are backfilled, so AC coverage is unmeasured; (3) E2E tests are non-blocking, so they're effectively useless. The cost is not just slow releases — it's defects escaping to production.
+
+**Our approach.** A 4-stage AI testing framework where Stage 1A — *Requirement-Driven Test Generation* — turns requirements into Karate test scaffolding *before* code is written (feature-level TDD). This is the academic state of the art: APITestGenie (2026) reports 89% valid-test-script generation from requirements + API spec. We deliberately differ from vendor tools (testRigor, Mabl, Functionize) by keeping generation in our own pipeline so test code lives in our repos, runs in our CI, and stays auditable.
+
+**Where we are today (POC validated 2026-05-07).** End-to-end run: a real Lark task → AI extracted 7 testable ACs from unstructured prose → 8 Karate scenarios + 8 JSON fixtures generated → Draft PR opened on `traveloka/fpr-fprtckt` → Lark task auto-patched with PR link. Total human-hands time across the chain: <30 minutes.
+
+**What we need from leadership.**
+1. **Greenlight Phase 1** (1 team, 1 month): wire Lark Task → GitHub PR pipeline; pilot 3 real requirements; measure AI test rejection rate as the quality KPI.
+2. **Stage 2B add-on** (parallel, 1 week): turn on GitHub Copilot Coding Agent for auto-regression on existing untested modules — fastest time-to-value, no new infra needed.
+3. **Cross-team commitments**: Meegle webhook access (IT), shared LLM gateway budget, and one QA representative per pilot team to act as quality standard definer.
+
+**Risk to be honest about.** AI tests are 60-80% mergeable on first generation; the rest needs human review. We bake this in via `@ai-generated` tags, mandatory Draft PRs, and a per-team kill-switch. We are explicitly *not* claiming AI replaces QA — we're shifting QA upstream into AC definition.
+
+**Decision needed by leader review:** see §11.5 *Decision Points & Asks*.
+
+---
+
 ## 1. Problem Statement
 
 | Pain Point | Impact |
@@ -535,24 +556,52 @@ Automation ROI                   = (time_saved - maintenance - build_cost) / bui
 
 ---
 
-## 9. Industry References
+## 9. Industry Landscape & Competitive Analysis
 
-| Company | Practice | Result | Takeaway |
+### 9.1 Recent Enterprise Case Studies (2026)
+
+| Company / Sector | Tool / Approach | Results | Source |
 | --- | --- | --- | --- |
-| Netflix | AI testing as MLOps; A/B at scale | Coverage 45→85%, cycle -60% | Treat testing as experimentation |
-| Uber DragonCrawl | 110M-param model for mobile testing | 99%+ stability, maintenance -40% | Long-term: specialized model |
-| Spotify | AI analyzes journeys → auto-gen + self-healing | Coverage 45→85% | Self-healing from day 1 |
-| GitHub Copilot | PR-time test suggestions | Enterprise-adopted | Our Stage 2B model |
+| **Trusted Shops** (e-commerce) | BrowserStack AI Test Mgmt | -90% test creation effort, +30% release velocity, +40% defect traceability | BrowserStack case study |
+| **Insurance enterprise** | CoTester (req-driven) | -80% test creation time; full audit traceability | testgrid.io |
+| **B2B SaaS** | Multi-agent (Claude + Playwright) | Test creation 5d→1.5d; **regression 3w→4h (-98%)**; -65% prod bugs | aisoftwaredev.io |
+| **Clearpoint Strategy** | Checksum + AI E2E | 250+ E2E tests in one month; **$500K/yr saved**; 6 critical bugs/week caught | checksum.ai |
+| **AI test maintenance (4 agents, 400 cases)** | Multi-agent loop with human approval | Maintenance 10h/wk → 1h/wk; -30% errors | qatestlab.com |
+| Netflix | AI testing as MLOps | Coverage 45→85%, cycle -60% | (industry standard) |
+| Uber DragonCrawl | 110M-param specialized model | 99%+ stability, maintenance -40% | Uber blog |
+| Spotify | AI journey analysis + auto-heal | Coverage 45→85% | Spotify blog |
 
-**Tool comparison:**
+**Pattern across all of them:** human review remains in the loop. Best-in-class systems run an **8-10% AI test rejection rate** with mandatory approval on every change — that's our target SLO too.
 
-| Tool | Type | Best for |
-| --- | --- | --- |
-| GitHub Copilot Agent | Code-driven | Stage 2B |
-| Spring Cloud Contract | Contract | Stage 1B |
-| Custom (LLM + pipeline) | Requirement-driven | Stage 1A (recommended) |
+### 9.2 Academic State of the Art (2026)
 
-**Gartner 2025 capabilities:** agentic testing, self-healing, explainability, TRiSM (trust/risk/security), elastic scalability.
+- **APITestGenie** (arXiv 2026): generates valid API test scripts from natural-language requirements + OpenAPI spec at **89% success rate** on real-world APIs. Validates the requirement-driven approach we adopt for Stage 1A.
+- **Multi-Step Generation for System-Level Requirements** (ACL 2025 industry track): iterative, agentic LLM pipelines yield **30-40% reduction in test development effort** for system-level requirements. Few-shot with similar examples adds another **+30%** quality boost. Our `domain-context.yaml` + prompt template plays this role.
+- **Spec-to-Eval discipline** (Tianpan blog, 2026-04): the new consensus is to convert English requirements into *falsifiable criteria* before writing tests, otherwise reviewers evaluate "in their heads" with recency bias. Our `[ACn]` extraction step + `@assumed-spec` tag enforce this.
+
+### 9.3 Tool Comparison — Where We Sit
+
+| Tool / Approach | Strength | Weakness | Where it fits us |
+| --- | --- | --- | --- |
+| **testRigor** | Plain-language tests for non-technical users | Vendor lock-in; tests live in their cloud, not your repo | ❌ Doesn't fit our "tests in our git" requirement |
+| **Mabl** | DevOps-native, auto-healing, CI/CD integrations | UI-focused; weaker on backend/Karate | ⚠ Could supplement frontend; not for service tests |
+| **Functionize** | Enterprise web/mobile, data-driven | Legacy stack, mostly UI | ❌ Wrong layer for us |
+| **Applitools** | Best-in-class visual AI | Visual-only | ⚠ Useful at frontend, separate decision |
+| **GitHub Copilot Coding Agent** | Native to our existing GitHub Enterprise; we already pay for it | Code-driven only (Stage 2B), not requirement-driven | ✅ Use directly for Stage 2B |
+| **Spring Cloud Contract** | Native Java, no broker | Java-only | ✅ Use for Stage 1B contract testing |
+| **Custom (our framework)** | Tests in our repo, our CI, our infra; freely composable across stages 1A/2B; no vendor budget | Engineering investment; needs prompt iteration | ✅ Stage 1A backbone |
+
+**Why custom over vendor for Stage 1A** — three reasons that matter to Traveloka specifically:
+
+1. **Tests are an asset of the company, not a SaaS.** Karate `.feature` files in `traveloka/fpr-*` repos are git-tracked, code-reviewed, refactorable. Vendor cloud tests aren't.
+2. **Tight integration with Meegle + Lark.** Our requirement source and our team-collaboration surface are bespoke; gluing a vendor tool to both is more work than building the adapter.
+3. **LLM choice freedom.** We can swap gpt-4o → gemini-2.5-flash → claude → internal model on a YAML flip; vendors lock you to theirs (often older, cheaper models).
+
+### 9.4 Market Context & Gartner
+
+- AI-enabled testing market: **$57.5B (2024) → $652.9B (2034), 27.5% CAGR**. The decision is no longer "if" but "when".
+- 2026 Gartner key capabilities: agentic testing, self-healing, explainability, TRiSM (trust/risk/security/management), elastic scalability. Our framework explicitly addresses each (agentic = Stage 1A.1 unified pathway; explainability = `@ai-generated` tag + PR body provenance; TRiSM = `@assumed-spec` tag + kill-switch + LLM cost cap).
+- **40% of testers globally already use AI tools** for test case generation (avoautomation.com, 2026). Adoption is now table stakes; the question is *quality of integration*.
 
 ---
 
@@ -599,6 +648,35 @@ Phase 4: Intelligence (ongoing)
 ├── AI failure auto-triage
 └── Model-Based Testing for complex flows
 ```
+
+### 11.5 Decision Points & Asks (for leader review)
+
+Concrete decisions we need so Phase 1 can start:
+
+| # | Decision | Options | Recommendation | Owner |
+| --- | --- | --- | --- | --- |
+| D1 | Pilot team scope | (a) flight-pricing only (b) +1 adjacent team | (a) flight-pricing only for the first month, pick 3 real requirements | Eng leader |
+| D2 | Trigger source | (a) Lark Task only (b) Meegle webhook (c) both | (a) Lark Task for POC; (b) added once IT enables webhook | Eng leader + IT |
+| D3 | LLM gateway | (a) stg-only via `genai.stg.tvlk-data.com` (b) request prod gateway with $50/day budget | (b) ahead of Phase 2 | Eng leader + Platform |
+| D4 | Stage 2B parallel rollout | (a) wait for 1A to mature (b) start now on existing Copilot license | (b) — fastest time-to-value, complementary not conflicting | Eng leader |
+| D5 | QA participation model | (a) one QA shared across pilot (b) dedicated QA per pilot team | (b) dedicated QA — they own AC quality and review rejection rate | QA lead |
+| D6 | Acceptance Gate enforcement | (a) warn-only (Phase 1) (b) blocking (Phase 2) | (a) Phase 1 to build trust; flip to (b) at end of Phase 2 once rejection rate stabilizes <15% | Eng leader |
+| D7 | Tests as TDD-style RED at start | (a) `@ignoreAtPRTest` until impl lands (b) require @assumed-spec resolution before merge | Both — `@ignoreAtPRTest` keeps CI green; reviewer must resolve `@assumed-spec` before removing the ignore tag | QA lead |
+| D8 | Vendor tools for non-Stage-1A layers | Buy (Applitools / Mabl) vs custom | Defer; revisit at Phase 3 once Stage 1A/2B baseline exists | Eng leader |
+
+**Things we explicitly need leader to commit:**
+
+- ☐ **2 engineering weeks** for Phase 1 implementation (Lark adapter polish, prompt iteration, CI workflow for `pr_must_link_requirement`)
+- ☐ **1 QA representative** per pilot team for AC review + rejection-rate measurement
+- ☐ **IT support** for Meegle webhook setup + signing key (Phase 2 prerequisite)
+- ☐ **LLM budget approval** ($50/day cap, ~$1500/month for 1 team — see D3)
+- ☐ **Cross-org stance on `@no-requirement` PRs** — current convention is opt-out via label; needs leader sign-off
+
+**Things we want leader's read-out on:**
+
+- 🔍 Org-wide rollout sequencing — which team after pilot? Pricing → Booking → Payment? Or the team with highest defect rate?
+- 🔍 Whether to invest in a *shared* Test Gen Service (Phase 3) vs let each team copy the pattern (current POC model)
+- 🔍 Vendor evaluation budget — should we benchmark our custom approach against testRigor/Mabl on a single requirement to quantify the ROI tradeoff?
 
 **Per-team onboarding** (`team-config.yaml`):
 
@@ -657,12 +735,26 @@ This document was last validated against a real run on `2026-05-07`. Artifacts:
 
 ## 13. References
 
-**Industry**
-1. [Gartner Magic Quadrant for AI-Augmented Software Testing 2025](https://www.uipath.com/resources/automation-analyst-reports/gartner-magic-quadrant-ai-augmented-software-testing-tools)
-2. [Uber DragonCrawl: AI-Powered Mobile Testing](https://www.zenml.io/llmops-database/dragoncrawl-uber-s-journey-to-ai-powered-mobile-testing-using-small-language-models)
-3. [The State of AI Testing in 2026](https://www.plaintest.dev/blog/state-of-ai-testing-2026/)
-4. [QA Trends 2026: AI, Agents, Future of Testing](https://www.tricentis.com/blog/qa-trends-ai-agentic-testing)
-5. [Agentic Testing Complete Guide](https://vtestcorp.com/insights/agentic-testing-the-complete-guide-to-ai-powered-software-testing-in-2026/)
+**Enterprise case studies (2026)**
+1. [Trusted Shops -90% test creation effort with BrowserStack AI](https://enterprise.browserstack.com/case-study/trusted-shops-achieves-90-reduction-in-test-creation-effort-with-browserstack-ai-powered-test-management)
+2. [Insurance enterprise -80% with CoTester](https://testgrid.io/blog/cotester-ai-test-generation-insurance-case-study/)
+3. [B2B SaaS regression 3w → 4h, -65% prod bugs (AISD)](https://aisoftwaredev.io/case-studies/qa-transformation/index.html)
+4. [Clearpoint Strategy: 250 E2E in a month, $500K/yr saved (Checksum)](https://www.checksum.ai/case-studies/clearpoint-strategy-qa-automation-savings)
+5. [AI Test Case Maintenance: 400 cases, 4 agents (QA Test Lab, 2026-03)](https://blog.qatestlab.com/2026/03/24/ai-test-case-maintenance-400-cases-4-agents-proven-results/)
+
+**Academic & methodology (2026)**
+6. [APITestGenie: 89% valid-test generation from requirements + API spec (arXiv 2026)](https://arxiv.org/html/2604.02039v1)
+7. [Spec-to-Eval: Translating Product Requirements into Falsifiable LLM Criteria (Tianpan, 2026-04)](https://tianpan.co/blog/2026-04-14-spec-to-eval-translating-product-requirements-into-falsifiable-llm-criteria)
+8. [Multi-Step Generation of Test Specifications using LLMs for System-Level Requirements (ACL 2025 industry)](https://aclanthology.org/2025.acl-industry.11/)
+9. [LLM-Driven Test Case Generation: A Practical Enterprise Guide (Avo)](https://avoautomation.com/blog/llm-driven-test-case-generation-a-practical-enterprise-guide)
+
+**Industry analysis**
+10. [Gartner Magic Quadrant for AI-Augmented Software Testing 2025](https://www.uipath.com/resources/automation-analyst-reports/gartner-magic-quadrant-ai-augmented-software-testing-tools)
+11. [Uber DragonCrawl: AI-Powered Mobile Testing](https://www.zenml.io/llmops-database/dragoncrawl-uber-s-journey-to-ai-powered-mobile-testing-using-small-language-models)
+12. [The State of AI Testing in 2026](https://www.plaintest.dev/blog/state-of-ai-testing-2026/)
+13. [QA Trends 2026: AI, Agents, Future of Testing](https://www.tricentis.com/blog/qa-trends-ai-agentic-testing)
+14. [Best AI Testing Tools 2026 (Mechasm)](https://mechasm.ai/blog/best-ai-test-automation-tools-2026)
+15. [I Tested 9 Best AI Testing Tools in 2026 (allaboutai.com)](https://www.allaboutai.com/best-ai-tools/productivity/testing/)
 
 **Internal**
 - Original: AI-Powered Testing Strategy for Pricing Services (Lark Wiki)
