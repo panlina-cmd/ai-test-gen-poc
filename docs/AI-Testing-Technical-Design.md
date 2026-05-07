@@ -564,7 +564,7 @@ Automation ROI                   = (time_saved - maintenance - build_cost) / bui
 | --- | --- | --- | --- |
 | **Trusted Shops** (e-commerce) | BrowserStack AI Test Mgmt | -90% test creation effort, +30% release velocity, +40% defect traceability | BrowserStack case study |
 | **Insurance enterprise** | CoTester (req-driven) | -80% test creation time; full audit traceability | testgrid.io |
-| **B2B SaaS** | Multi-agent (Claude + Playwright) | Test creation 5d→1.5d; **regression 3w→4h (-98%)**; -65% prod bugs | aisoftwaredev.io |
+| **B2B SaaS** | Multi-agent (Claude + Playwright) | Test creation 5d→1.5d; **regression 3w→4h (-98%)**; -65% prod bugs | aisoftwaredev.io — Traveloka landing plan: [`MULTI-AGENT-PLAYWRIGHT-PLAN.md`](./MULTI-AGENT-PLAYWRIGHT-PLAN.md) |
 | **Clearpoint Strategy** | Checksum + AI E2E | 250+ E2E tests in one month; **$500K/yr saved**; 6 critical bugs/week caught | checksum.ai |
 | **AI test maintenance (4 agents, 400 cases)** | Multi-agent loop with human approval | Maintenance 10h/wk → 1h/wk; -30% errors | qatestlab.com |
 | Netflix | AI testing as MLOps | Coverage 45→85%, cycle -60% | (industry standard) |
