@@ -33,12 +33,12 @@
 
 ## 2. Architecture Overview
 
-> 📊 **架构图**: [diagrams/intelligent-test-agent.drawio](diagrams/intelligent-test-agent.drawio) — 用 draw.io 打开，包含 5 个页签：
-> 1. **Architecture Overview** — 三层架构总览
-> 2. **Workflow 1 - PM Requirement Driven** — 需求驱动流程
-> 3. **Workflow 2 - Dev PR Driven** — PR驱动流程
-> 4. **Workflow 3 - Scheduled Scan** — 定期扫描流程
-> 5. **Evolution Path** — Phase A → B 演进路线
+> 📊 **架构图** — 用 draw.io 打开：
+> - [architecture-overview.drawio](diagrams/architecture-overview.drawio) — 四层架构总览
+> - [workflow-1-pm-requirement.drawio](diagrams/workflow-1-pm-requirement.drawio) — 需求驱动流程
+> - [workflow-2-dev-pr.drawio](diagrams/workflow-2-dev-pr.drawio) — PR驱动流程
+> - [workflow-3-scheduled-scan.drawio](diagrams/workflow-3-scheduled-scan.drawio) — 定期扫描流程
+> - [evolution-path.drawio](diagrams/evolution-path.drawio) — Phase A → B 演进路线
 
 **四层架构：**
 
@@ -236,7 +236,7 @@
 
 ### 4.1 流程1：PM需求驱动
 
-> 📊 详见 drawio **Workflow 1 - PM Requirement Driven** 页签
+> 📊 详见 [workflow-1-pm-requirement.drawio](diagrams/workflow-1-pm-requirement.drawio)
 
 | # | 动作 | Agent | 输出 |
 |---|------|-------|------|
@@ -253,7 +253,7 @@
 
 ### 4.2 流程2：Dev PR驱动
 
-> 📊 详见 drawio **Workflow 2 - Dev PR Driven** 页签
+> 📊 详见 [workflow-2-dev-pr.drawio](diagrams/workflow-2-dev-pr.drawio)
 
 | # | 动作 | Agent | 输出 |
 |---|------|-------|------|
@@ -271,7 +271,7 @@
 
 ### 4.3 流程3：定期全量扫描
 
-> 📊 详见 drawio **Workflow 3 - Scheduled Scan** 页签
+> 📊 详见 [workflow-3-scheduled-scan.drawio](diagrams/workflow-3-scheduled-scan.drawio)
 
 | # | 动作 | Agent | 输出 |
 |---|------|-------|------|
@@ -456,7 +456,7 @@ class RunState:
 
 ## 7. Evolution Path
 
-> 📊 详见 drawio **Evolution Path** 页签
+> 📊 详见 [evolution-path.drawio](diagrams/evolution-path.drawio)
 
 ### Phase A: 增强现有Bot
 

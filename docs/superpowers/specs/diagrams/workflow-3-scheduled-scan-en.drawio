@@ -1,0 +1,55 @@
+<mxfile host="app.diagrams.net">
+  <diagram id="workflow-scan" name="Workflow 3 - Scheduled Scan">
+        <mxGraphModel dx="1044" dy="971" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="800" pageHeight="700" math="0" shadow="0">
+            <root>
+                <mxCell id="0"/>
+                <mxCell id="1" parent="0"/>
+                <mxCell id="w3-title" value="Workflow 3: Scheduled Full Scan" style="text;html=1;fontSize=18;fontStyle=1;align=center;" parent="1" vertex="1">
+                    <mxGeometry x="200" y="20" width="400" height="30" as="geometry"/>
+                </mxCell>
+                <mxCell id="w3-cron" value="⏰ Cron (Weekly) / Manual trigger" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666;fontSize=12;" parent="1" vertex="1">
+                    <mxGeometry x="260" y="70" width="280" height="40" as="geometry"/>
+                </mxCell>
+                <mxCell id="w3-ca" value="🔍 &lt;b&gt;Code Analyzer — Full Scan&lt;/b&gt;&lt;br&gt;Scan all API endpoints&lt;br&gt;Map all existing .feature tests&lt;br&gt;Generate complete gap report" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;" parent="1" vertex="1">
+                    <mxGeometry x="220" y="150" width="360" height="80" as="geometry"/>
+                </mxCell>
+                <mxCell id="w3-arr1" style="strokeColor=#d6b656;strokeWidth=2;" parent="1" source="w3-cron" target="w3-ca" edge="1">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="w3-report" value="📊 &lt;b&gt;fprtckt Weekly Test Coverage Report&lt;/b&gt;" style="shape=note;whiteSpace=wrap;html=1;backgroundOutline=1;size=15;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=12;fontStyle=1;verticalAlign=top;" parent="1" vertex="1">
+                    <mxGeometry x="170" y="280" width="460" height="170" as="geometry"/>
+                </mxCell>
+                <mxCell id="w3-r1" value="Total APIs: 15 &amp;nbsp; Tested: 10 &amp;nbsp; &lt;b&gt;Coverage: 67%&lt;/b&gt;" style="text;html=1;fontSize=11;align=left;" parent="1" vertex="1">
+                    <mxGeometry x="200" y="310" width="400" height="20" as="geometry"/>
+                </mxCell>
+                <mxCell id="w3-r2" value="🔴 &lt;b&gt;High-priority gaps:&lt;/b&gt;&lt;br&gt;  • /api/campaign/apply — 0% (zero coverage)&lt;br&gt;  • /api/rules/validate — 20% (3 scenarios missing)" style="text;html=1;fontSize=10;align=left;" parent="1" vertex="1">
+                    <mxGeometry x="200" y="340" width="380" height="50" as="geometry"/>
+                </mxCell>
+                <mxCell id="w3-r3" value="📈 &lt;b&gt;This week:&lt;/b&gt; +2 APIs, +5 scenarios, Coverage +4%" style="text;html=1;fontSize=10;align=left;" parent="1" vertex="1">
+                    <mxGeometry x="200" y="395" width="380" height="20" as="geometry"/>
+                </mxCell>
+                <mxCell id="w3-r4" value="💡 Reply with &lt;b&gt;@bot fill-gaps&lt;/b&gt; to auto-fill tests" style="text;html=1;fontSize=10;align=left;" parent="1" vertex="1">
+                    <mxGeometry x="200" y="420" width="380" height="20" as="geometry"/>
+                </mxCell>
+                <mxCell id="w3-arr2" style="strokeColor=#9673a6;strokeWidth=2;" parent="1" source="w3-ca" target="w3-report" edge="1">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="w3-fill" value="@bot fill-gaps" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;" parent="1" vertex="1">
+                    <mxGeometry x="320" y="500" width="160" height="35" as="geometry"/>
+                </mxCell>
+                <mxCell id="w3-arr3" style="strokeColor=#6c8ebf;strokeWidth=2;" parent="1" source="w3-report" target="w3-fill" edge="1">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="w3-batch" value="⚙️ Batch Test Gen → ✅ Quality Filter → 📝 Draft PR(s)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=11;" parent="1" vertex="1">
+                    <mxGeometry x="190" y="580" width="420" height="40" as="geometry"/>
+                </mxCell>
+                <mxCell id="w3-arr4" style="strokeColor=#b85450;strokeWidth=2;" parent="1" source="w3-fill" target="w3-batch" edge="1">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="w3-lark" value="📱 Push to Lark group chat" style="text;html=1;fontSize=10;fontColor=#9673a6;fontStyle=2;" parent="1" vertex="1">
+                    <mxGeometry x="640" y="350" width="130" height="20" as="geometry"/>
+                </mxCell>
+            </root>
+        </mxGraphModel>
+    </diagram>
+</mxfile>

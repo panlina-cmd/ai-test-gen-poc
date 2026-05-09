@@ -1,0 +1,73 @@
+<mxfile host="app.diagrams.net">
+  <diagram id="evolution" name="Evolution Path">
+        <mxGraphModel dx="1044" dy="971" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1100" pageHeight="700" math="0" shadow="0">
+            <root>
+                <mxCell id="0"/>
+                <mxCell id="1" parent="0"/>
+                <mxCell id="ev-title" value="演进路线: Phase A → Phase B" style="text;html=1;fontSize=18;fontStyle=1;align=center;" parent="1" vertex="1">
+                    <mxGeometry x="300" y="20" width="500" height="30" as="geometry"/>
+                </mxCell>
+                <mxCell id="ev-timeline" value="" style="endArrow=block;endFill=1;strokeWidth=3;strokeColor=#333;" parent="1" edge="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <mxPoint x="80" y="360" as="sourcePoint"/>
+                        <mxPoint x="1050" y="360" as="targetPoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="ev-phase-a" value="&lt;b&gt;Phase A: 增强现有 Bot&lt;/b&gt;" style="text;html=1;fontSize=14;fontStyle=0;fontColor=#82b366;" parent="1" vertex="1">
+                    <mxGeometry x="100" y="65" width="250" height="25" as="geometry"/>
+                </mxCell>
+                <mxCell id="ev-a1" value="&lt;b&gt;A-1&lt;/b&gt;&lt;br&gt;Code Analyzer&lt;br&gt;MVP&lt;hr size=&quot;1&quot;&gt;&lt;font style=&quot;font-size:9px&quot; color=&quot;#666&quot;&gt;API Discovery&lt;br&gt;Coverage Map&lt;br&gt;Gap Report&lt;br&gt;@bot analyze&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;verticalAlign=top;" parent="1" vertex="1">
+                    <mxGeometry x="100" y="100" width="160" height="140" as="geometry"/>
+                </mxCell>
+                <mxCell id="ev-a2" value="&lt;b&gt;A-2&lt;/b&gt;&lt;br&gt;增强需求驱动&lt;hr size=&quot;1&quot;&gt;&lt;font style=&quot;font-size:9px&quot; color=&quot;#666&quot;&gt;AC + Code 结合&lt;br&gt;技术 AC 补充&lt;br&gt;真实 GitHub PR&lt;br&gt;Card 优化&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;verticalAlign=top;" parent="1" vertex="1">
+                    <mxGeometry x="290" y="100" width="160" height="140" as="geometry"/>
+                </mxCell>
+                <mxCell id="ev-a3" value="&lt;b&gt;A-3&lt;/b&gt;&lt;br&gt;PR 驱动流程&lt;hr size=&quot;1&quot;&gt;&lt;font style=&quot;font-size:9px&quot; color=&quot;#666&quot;&gt;GitHub Webhook&lt;br&gt;Diff 分析&lt;br&gt;PRD-Code 校验&lt;br&gt;@bot generate&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;verticalAlign=top;" parent="1" vertex="1">
+                    <mxGeometry x="480" y="100" width="160" height="140" as="geometry"/>
+                </mxCell>
+                <mxCell id="ev-a4" value="&lt;b&gt;A-4&lt;/b&gt;&lt;br&gt;定期扫描&lt;hr size=&quot;1&quot;&gt;&lt;font style=&quot;font-size:9px&quot; color=&quot;#666&quot;&gt;Cron 全量分析&lt;br&gt;覆盖率周报&lt;br&gt;@bot fill-gaps&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;verticalAlign=top;" parent="1" vertex="1">
+                    <mxGeometry x="670" y="100" width="150" height="140" as="geometry"/>
+                </mxCell>
+                <mxCell id="ev-arr-a12" style="strokeColor=#82b366;strokeWidth=2;endArrow=block;endFill=1;" parent="1" source="ev-a1" target="ev-a2" edge="1">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="ev-arr-a23" style="strokeColor=#82b366;strokeWidth=2;endArrow=block;endFill=1;" parent="1" source="ev-a2" target="ev-a3" edge="1">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="ev-arr-a34" style="strokeColor=#82b366;strokeWidth=2;endArrow=block;endFill=1;" parent="1" source="ev-a3" target="ev-a4" edge="1">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="ev-phase-b" value="&lt;b&gt;Phase B: Multi-Agent 演进&lt;/b&gt;" style="text;html=1;fontSize=14;fontStyle=0;fontColor=#d6b656;" parent="1" vertex="1">
+                    <mxGeometry x="100" y="400" width="280" height="25" as="geometry"/>
+                </mxCell>
+                <mxCell id="ev-b1" value="&lt;b&gt;B-1&lt;/b&gt;&lt;br&gt;Agent 拆分&lt;hr size=&quot;1&quot;&gt;&lt;font style=&quot;font-size:9px&quot; color=&quot;#666&quot;&gt;独立微服务&lt;br&gt;消息队列通信&lt;br&gt;独立部署&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;verticalAlign=top;" parent="1" vertex="1">
+                    <mxGeometry x="290" y="435" width="160" height="120" as="geometry"/>
+                </mxCell>
+                <mxCell id="ev-b2" value="&lt;b&gt;B-2&lt;/b&gt;&lt;br&gt;Dify 编排层&lt;hr size=&quot;1&quot;&gt;&lt;font style=&quot;font-size:9px&quot; color=&quot;#666&quot;&gt;工作流可视化&lt;br&gt;PM/Leader 可见&lt;br&gt;Lark Bot 保留&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;verticalAlign=top;" parent="1" vertex="1">
+                    <mxGeometry x="530" y="435" width="160" height="120" as="geometry"/>
+                </mxCell>
+                <mxCell id="ev-b3" value="&lt;b&gt;B-3&lt;/b&gt;&lt;br&gt;扩展推广&lt;hr size=&quot;1&quot;&gt;&lt;font style=&quot;font-size:9px&quot; color=&quot;#666&quot;&gt;其他服务接入&lt;br&gt;domain-context 模板&lt;br&gt;Code Analyzer 泛化&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;verticalAlign=top;" parent="1" vertex="1">
+                    <mxGeometry x="770" y="435" width="170" height="120" as="geometry"/>
+                </mxCell>
+                <mxCell id="ev-arr-ab" style="strokeColor=#d6b656;strokeWidth=2;endArrow=block;endFill=1;dashed=1;" parent="1" source="ev-a4" target="ev-b1" edge="1">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="ev-arr-b12" style="strokeColor=#d6b656;strokeWidth=2;endArrow=block;endFill=1;" parent="1" source="ev-b1" target="ev-b2" edge="1">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="ev-arr-b23" style="strokeColor=#d6b656;strokeWidth=2;endArrow=block;endFill=1;" parent="1" source="ev-b2" target="ev-b3" edge="1">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="ev-t1" value="Phase A" style="text;html=1;fontSize=11;fontStyle=1;fontColor=#82b366;" parent="1" vertex="1">
+                    <mxGeometry x="320" y="340" width="80" height="20" as="geometry"/>
+                </mxCell>
+                <mxCell id="ev-t2" value="Phase B" style="text;html=1;fontSize=11;fontStyle=1;fontColor=#d6b656;" parent="1" vertex="1">
+                    <mxGeometry x="700" y="340" width="80" height="20" as="geometry"/>
+                </mxCell>
+                <mxCell id="ev-note" value="💡 &lt;b&gt;关键原则:&lt;/b&gt; Phase A 的每个 Agent 都是独立模块，&lt;br&gt;Phase B 只是把编排方式从代码换成 Dify，Agent 本身不需要重写" style="shape=note;whiteSpace=wrap;html=1;backgroundOutline=1;size=15;fillColor=#f5f5f5;strokeColor=#999;fontSize=10;align=left;spacingLeft=10;" parent="1" vertex="1">
+                    <mxGeometry x="100" y="600" width="440" height="55" as="geometry"/>
+                </mxCell>
+            </root>
+        </mxGraphModel>
+    </diagram>
+</mxfile>

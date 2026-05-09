@@ -33,12 +33,12 @@
 
 ## 2. Architecture Overview
 
-> 📊 **Diagram**: [diagrams/intelligent-test-agent-en.drawio](diagrams/intelligent-test-agent-en.drawio) — Open with draw.io. It contains 5 tabs:
-> 1. **Architecture Overview** — Four-Layer Architecture Overview
-> 2. **Workflow 1 - PM Requirement Driven** — Requirement-Driven Workflow
-> 3. **Workflow 2 - Dev PR Driven** — PR-Driven Workflow
-> 4. **Workflow 3 - Scheduled Scan** — Scheduled Scan Workflow
-> 5. **Evolution Path** — Phase A → B Evolution Path
+> 📊 **Diagrams** — Open with draw.io:
+> - [architecture-overview-en.drawio](diagrams/architecture-overview-en.drawio) — Four-Layer Architecture Overview
+> - [workflow-1-pm-requirement-en.drawio](diagrams/workflow-1-pm-requirement-en.drawio) — Requirement-Driven Workflow
+> - [workflow-2-dev-pr-en.drawio](diagrams/workflow-2-dev-pr-en.drawio) — PR-Driven Workflow
+> - [workflow-3-scheduled-scan-en.drawio](diagrams/workflow-3-scheduled-scan-en.drawio) — Scheduled Scan Workflow
+> - [evolution-path-en.drawio](diagrams/evolution-path-en.drawio) — Phase A → B Evolution Path
 
 **Four-Layer Architecture:**
 
@@ -236,7 +236,7 @@ The existing 3-layer filtering remains unchanged:
 
 ### 4.1 Workflow 1: PM Requirement-Driven
 
-> 📊 See the drawio **Workflow 1 - PM Requirement Driven** tab
+> 📊 See [workflow-1-pm-requirement-en.drawio](diagrams/workflow-1-pm-requirement-en.drawio)
 
 | # | Action | Agent | Output |
 |---|------|-------|------|
@@ -253,7 +253,7 @@ The existing 3-layer filtering remains unchanged:
 
 ### 4.2 Workflow 2: Dev PR-Driven
 
-> 📊 See the drawio **Workflow 2 - Dev PR Driven** tab
+> 📊 See [workflow-2-dev-pr-en.drawio](diagrams/workflow-2-dev-pr-en.drawio)
 
 | # | Action | Agent | Output |
 |---|------|-------|------|
@@ -271,7 +271,7 @@ The existing 3-layer filtering remains unchanged:
 
 ### 4.3 Workflow 3: Scheduled Full Scan
 
-> 📊 See the drawio **Workflow 3 - Scheduled Scan** tab
+> 📊 See [workflow-3-scheduled-scan-en.drawio](diagrams/workflow-3-scheduled-scan-en.drawio)
 
 | # | Action | Agent | Output |
 |---|------|-------|------|
@@ -456,7 +456,7 @@ class RunState:
 
 ## 7. Evolution Path
 
-> 📊 See the drawio **Evolution Path** tab
+> 📊 See [evolution-path-en.drawio](diagrams/evolution-path-en.drawio)
 
 ### Phase A: Enhance Existing Bot
 

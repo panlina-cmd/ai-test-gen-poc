@@ -1,0 +1,76 @@
+<mxfile host="app.diagrams.net">
+  <diagram id="workflow-pr" name="Workflow 2 - Dev PR Driven">
+        <mxGraphModel dx="1044" dy="971" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1000" pageHeight="900" math="0" shadow="0">
+            <root>
+                <mxCell id="0"/>
+                <mxCell id="1" parent="0"/>
+                <mxCell id="w2-title" value="流程2：Dev PR 驱动" style="text;html=1;fontSize=18;fontStyle=1;align=center;" parent="1" vertex="1">
+                    <mxGeometry x="300" y="20" width="400" height="30" as="geometry"/>
+                </mxCell>
+                <mxCell id="w2-dev" value="👨‍💻 Dev" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fillColor=#dae8fc;strokeColor=#6c8ebf;" parent="1" vertex="1">
+                    <mxGeometry x="60" y="90" width="30" height="50" as="geometry"/>
+                </mxCell>
+                <mxCell id="w2-pr" value="提交 PR&lt;br&gt;&lt;font color=&quot;#666&quot; style=&quot;font-size:10px&quot;&gt;修改 fprtckt 代码&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;" parent="1" vertex="1">
+                    <mxGeometry x="140" y="90" width="180" height="50" as="geometry"/>
+                </mxCell>
+                <mxCell id="w2-arr0" style="strokeColor=#6c8ebf;strokeWidth=2;" parent="1" source="w2-dev" target="w2-pr" edge="1">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="w2-webhook" value="GitHub Webhook&lt;br&gt;&lt;font color=&quot;#666&quot; style=&quot;font-size:10px&quot;&gt;pull_request.opened / synchronize&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666;fontSize=11;" parent="1" vertex="1">
+                    <mxGeometry x="380" y="90" width="240" height="50" as="geometry"/>
+                </mxCell>
+                <mxCell id="w2-arr1" style="strokeColor=#666;strokeWidth=2;" parent="1" source="w2-pr" target="w2-webhook" edge="1">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="w2-ca-group" value="🔍 Code Analyzer" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=13;fontStyle=1;verticalAlign=top;spacingTop=5;arcSize=8;" parent="1" vertex="1">
+                    <mxGeometry x="100" y="190" width="780" height="120" as="geometry"/>
+                </mxCell>
+                <mxCell id="w2-diff" value="① 分析 PR diff&lt;br&gt;&lt;font color=&quot;#666&quot; style=&quot;font-size:10px&quot;&gt;哪些 API 被修改？&lt;br&gt;影响哪些逻辑分支？&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#d6b656;fontSize=11;" parent="1" vertex="1">
+                    <mxGeometry x="120" y="225" width="180" height="65" as="geometry"/>
+                </mxCell>
+                <mxCell id="w2-prd" value="② PRD-Code 一致性&lt;br&gt;&lt;font color=&quot;#666&quot; style=&quot;font-size:10px&quot;&gt;查找关联 PRD&lt;br&gt;实现是否偏离需求？&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#d6b656;fontSize=11;" parent="1" vertex="1">
+                    <mxGeometry x="350" y="225" width="200" height="65" as="geometry"/>
+                </mxCell>
+                <mxCell id="w2-gap" value="③ 测试覆盖 gap&lt;br&gt;&lt;font color=&quot;#666&quot; style=&quot;font-size:10px&quot;&gt;变更是否被现有测试覆盖？&lt;br&gt;缺少哪些场景？&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#d6b656;fontSize=11;" parent="1" vertex="1">
+                    <mxGeometry x="600" y="225" width="200" height="65" as="geometry"/>
+                </mxCell>
+                <mxCell id="w2-arr2" style="strokeColor=#d6b656;strokeWidth=2;" parent="1" source="w2-webhook" target="w2-ca-group" edge="1">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="w2-comment" value="🤖 Bot 在 PR 上评论" style="shape=note;whiteSpace=wrap;html=1;backgroundOutline=1;size=15;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=12;fontStyle=1;verticalAlign=top;" parent="1" vertex="1">
+                    <mxGeometry x="180" y="360" width="620" height="160" as="geometry"/>
+                </mxCell>
+                <mxCell id="w2-c1" value="🔍 &lt;b&gt;PRD 一致性检查&lt;/b&gt;&lt;br&gt;✅ AC1, AC3: 实现与需求一致&lt;br&gt;⚠️ AC2: PRD要求返回原价，代码却抛异常" style="text;html=1;fontSize=10;align=left;" parent="1" vertex="1">
+                    <mxGeometry x="200" y="385" width="280" height="50" as="geometry"/>
+                </mxCell>
+                <mxCell id="w2-c2" value="📋 &lt;b&gt;测试覆盖分析&lt;/b&gt;&lt;br&gt;- calculate(): 缺少 discount=0 边界&lt;br&gt;- apply(): 缺少 partial match" style="text;html=1;fontSize=10;align=left;" parent="1" vertex="1">
+                    <mxGeometry x="200" y="440" width="280" height="50" as="geometry"/>
+                </mxCell>
+                <mxCell id="w2-c3" value="💡 回复 &lt;b&gt;@bot generate&lt;/b&gt;&lt;br&gt;自动生成缺失的测试" style="text;html=1;fontSize=10;align=left;" parent="1" vertex="1">
+                    <mxGeometry x="530" y="440" width="240" height="40" as="geometry"/>
+                </mxCell>
+                <mxCell id="w2-arr3" style="strokeColor=#9673a6;strokeWidth=2;" parent="1" source="w2-ca-group" target="w2-comment" edge="1">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="w2-dev-resp" value="Dev: @bot generate" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;" parent="1" vertex="1">
+                    <mxGeometry x="340" y="570" width="180" height="40" as="geometry"/>
+                </mxCell>
+                <mxCell id="w2-arr4" style="strokeColor=#6c8ebf;strokeWidth=2;" parent="1" source="w2-comment" target="w2-dev-resp" edge="1">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="w2-gen" value="⚙️ Test Generator → ✅ Quality Filter" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;" parent="1" vertex="1">
+                    <mxGeometry x="280" y="650" width="300" height="40" as="geometry"/>
+                </mxCell>
+                <mxCell id="w2-arr5" style="strokeColor=#82b366;strokeWidth=2;" parent="1" source="w2-dev-resp" target="w2-gen" edge="1">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="w2-commit" value="📦 Push 新 commit 到同一 PR&lt;br&gt;&lt;font color=&quot;#666&quot; style=&quot;font-size:10px&quot;&gt;CI 自动跑测试&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=11;" parent="1" vertex="1">
+                    <mxGeometry x="290" y="730" width="280" height="45" as="geometry"/>
+                </mxCell>
+                <mxCell id="w2-arr6" style="strokeColor=#b85450;strokeWidth=2;" parent="1" source="w2-gen" target="w2-commit" edge="1">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+            </root>
+        </mxGraphModel>
+    </diagram>
+</mxfile>

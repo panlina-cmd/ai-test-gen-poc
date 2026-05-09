@@ -1,0 +1,90 @@
+<mxfile host="app.diagrams.net">
+  <diagram id="workflow-requirement" name="Workflow 1 - PM Requirement Driven">
+        <mxGraphModel dx="1044" dy="971" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1000" pageHeight="900" math="0" shadow="0">
+            <root>
+                <mxCell id="0"/>
+                <mxCell id="1" parent="0"/>
+                <mxCell id="w1-title" value="Workflow 1: PM Requirement-Driven" style="text;html=1;fontSize=18;fontStyle=1;align=center;" parent="1" vertex="1">
+                    <mxGeometry x="300" y="20" width="400" height="30" as="geometry"/>
+                </mxCell>
+                <mxCell id="w1-pm" value="👤 PM" style="shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top;html=1;outlineConnect=0;fillColor=#dae8fc;strokeColor=#6c8ebf;" parent="1" vertex="1">
+                    <mxGeometry x="60" y="100" width="30" height="50" as="geometry"/>
+                </mxCell>
+                <mxCell id="w1-trigger" value="@bot extract &amp;lt;Lark URL&amp;gt;&lt;br&gt;&lt;font color=&quot;#666&quot; style=&quot;font-size:10px&quot;&gt;or auto-triggered by Task creation&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;" parent="1" vertex="1">
+                    <mxGeometry x="140" y="100" width="230" height="50" as="geometry"/>
+                </mxCell>
+                <mxCell id="w1-arr0" style="strokeColor=#6c8ebf;strokeWidth=2;" parent="1" source="w1-pm" target="w1-trigger" edge="1">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="w1-step1" value="&lt;b&gt;Step 1: Extract + Analyze&lt;/b&gt;" style="text;html=1;fontSize=12;fontStyle=0;align=left;fontColor=#82b366;" parent="1" vertex="1">
+                    <mxGeometry x="140" y="175" width="200" height="20" as="geometry"/>
+                </mxCell>
+                <mxCell id="w1-ac-ext" value="📋 &lt;b&gt;AC Extractor&lt;/b&gt;&lt;br&gt;Extract ACs from PRD" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;" parent="1" vertex="1">
+                    <mxGeometry x="140" y="200" width="180" height="50" as="geometry"/>
+                </mxCell>
+                <mxCell id="w1-code-a" value="🔍 &lt;b&gt;Code Analyzer&lt;/b&gt;&lt;br&gt;Analyze related code and supplement technical ACs" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;" parent="1" vertex="1">
+                    <mxGeometry x="370" y="200" width="220" height="50" as="geometry"/>
+                </mxCell>
+                <mxCell id="w1-arr1a" style="strokeColor=#82b366;strokeWidth=2;" parent="1" source="w1-trigger" target="w1-ac-ext" edge="1">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="w1-arr1b" style="strokeColor=#82b366;strokeWidth=2;" parent="1" source="w1-trigger" target="w1-code-a" edge="1">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="w1-merge" value="Merged AC list&lt;br&gt;&lt;font color=&quot;#666&quot; style=&quot;font-size:10px&quot;&gt;📋 PRD ACs + 🔍 Technical ACs&lt;/font&gt;" style="rhombus;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;" parent="1" vertex="1">
+                    <mxGeometry x="270" y="290" width="200" height="80" as="geometry"/>
+                </mxCell>
+                <mxCell id="w1-arr2a" style="strokeColor=#d6b656;strokeWidth=1;" parent="1" source="w1-ac-ext" target="w1-merge" edge="1">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="w1-arr2b" style="strokeColor=#d6b656;strokeWidth=1;" parent="1" source="w1-code-a" target="w1-merge" edge="1">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="w1-card" value="🤖 Bot displays AC list (Lark Card)&lt;br&gt;&lt;font color=&quot;#666&quot; style=&quot;font-size:10px&quot;&gt;📋 PRD ACs (confidence, test_type)&lt;br&gt;🔍 ACs added via code analysis&lt;/font&gt;" style="shape=note;whiteSpace=wrap;html=1;backgroundOutline=1;size=15;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=11;" parent="1" vertex="1">
+                    <mxGeometry x="230" y="410" width="280" height="70" as="geometry"/>
+                </mxCell>
+                <mxCell id="w1-arr3" style="strokeColor=#82b366;strokeWidth=2;" parent="1" source="w1-merge" target="w1-card" edge="1">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="w1-review" value="PM reviews&lt;br&gt;&lt;font color=&quot;#666&quot; style=&quot;font-size:10px&quot;&gt;@bot edit AC&amp;lt;N&amp;gt; / @bot confirm&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=11;" parent="1" vertex="1">
+                    <mxGeometry x="270" y="520" width="200" height="50" as="geometry"/>
+                </mxCell>
+                <mxCell id="w1-arr4" style="strokeColor=#9673a6;strokeWidth=2;" parent="1" source="w1-card" target="w1-review" edge="1">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="w1-edit-loop" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#6c8ebf;strokeWidth=1;dashed=1;endArrow=open;" parent="1" source="w1-review" target="w1-card" edge="1">
+                    <mxGeometry relative="1" as="geometry">
+                        <Array as="points">
+                            <mxPoint x="200" y="545"/>
+                            <mxPoint x="200" y="445"/>
+                        </Array>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="w1-edit-lbl" value="edit" style="text;html=1;fontSize=9;fontColor=#6c8ebf;" parent="1" vertex="1">
+                    <mxGeometry x="170" y="485" width="30" height="15" as="geometry"/>
+                </mxCell>
+                <mxCell id="w1-step2" value="&lt;b&gt;Step 2: Generate Tests&lt;/b&gt;" style="text;html=1;fontSize=12;fontStyle=0;align=left;fontColor=#82b366;" parent="1" vertex="1">
+                    <mxGeometry x="270" y="595" width="200" height="20" as="geometry"/>
+                </mxCell>
+                <mxCell id="w1-testgen" value="⚙️ &lt;b&gt;Test Generator&lt;/b&gt;&lt;br&gt;Generate Karate .feature&lt;br&gt;&lt;font color=&quot;#666&quot; style=&quot;font-size:10px&quot;&gt;Match existing test style&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;" parent="1" vertex="1">
+                    <mxGeometry x="270" y="620" width="200" height="55" as="geometry"/>
+                </mxCell>
+                <mxCell id="w1-arr5" value="confirm" style="strokeColor=#82b366;strokeWidth=2;fontColor=#82b366;fontSize=10;" parent="1" source="w1-review" target="w1-testgen" edge="1">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="w1-qf" value="✅ &lt;b&gt;Quality Filter&lt;/b&gt;&lt;br&gt;3-layer filtering" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;" parent="1" vertex="1">
+                    <mxGeometry x="270" y="710" width="200" height="45" as="geometry"/>
+                </mxCell>
+                <mxCell id="w1-arr6" style="strokeColor=#d6b656;strokeWidth=2;" parent="1" source="w1-testgen" target="w1-qf" edge="1">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="w1-pr" value="📝 &lt;b&gt;Draft PR&lt;/b&gt;&lt;br&gt;Dev review → @bot refine → @bot finalize" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=11;" parent="1" vertex="1">
+                    <mxGeometry x="240" y="790" width="260" height="50" as="geometry"/>
+                </mxCell>
+                <mxCell id="w1-arr7" style="strokeColor=#b85450;strokeWidth=2;" parent="1" source="w1-qf" target="w1-pr" edge="1">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+            </root>
+        </mxGraphModel>
+    </diagram>
+</mxfile>
