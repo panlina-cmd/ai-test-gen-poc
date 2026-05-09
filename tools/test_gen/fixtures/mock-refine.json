@@ -1,0 +1,21 @@
+{
+  "intent": "ADD",
+  "operations": [
+    {
+      "type": "ADD",
+      "path": "service-test/src/test/java/fprtckt/ai-generated/req-pricing-sandbox/routeNSign-draftPricing.feature",
+      "search_marker": "<insert-after-last-scenario>",
+      "content": "\n  @negative @missing-draft\n  Scenario: AC4e \u2014 simulationFlag=true with no matching draft rule MUST fall back to base price\n    * def request = read('data/request_draft_not_found.json')\n    Given request request\n    When method POST\n    Then status 200\n    And match response.ruleSource == 'DRAFT'\n    And match response.simulationFlag == true\n    And match response.appliedRuleId == null\n    And match response.finalPrice == 1000.00\n    And match response.skipReason == 'DRAFT_RULE_NOT_FOUND'\n    # Critical: do NOT fall through to PRODUCTION when in Draft mode \u2014 the\n    # caller asked to dry-run drafts only, so the absence of a draft rule\n    # MUST surface as 'no rule applied', not as a silent live-rule application.\n    And match response.appliedRuleId != 'LIVE-RULE-PRICING-002'\n"
+    },
+    {
+      "type": "ADD",
+      "path": "service-test/src/test/java/fprtckt/ai-generated/req-pricing-sandbox/data/request_draft_not_found.json",
+      "content": "{\n  \"flightId\": \"FL-CGK-AMS-20261201-GA999\",\n  \"simulationFlag\": true,\n  \"pricingTable\": \"DRAFT\",\n  \"basePrice\": 1000.00,\n  \"currency\": \"SGD\",\n  \"context\": {\n    \"route\": { \"origin\": \"CGK\", \"destination\": \"AMS\" },\n    \"tripType\": \"ONE_WAY\",\n    \"subclass\": \"Y\"\n  },\n  \"ruleHints\": { \"draftRulesPresent\": false }\n}\n"
+    }
+  ],
+  "summary": "Added DraftRuleNotFoundFallback scenario covering AC4 edge case where Simulation Flag is true but no draft rule exists for the flightId",
+  "model_metadata": {
+    "model": "mock",
+    "prompt_version": "refine.v1"
+  }
+}

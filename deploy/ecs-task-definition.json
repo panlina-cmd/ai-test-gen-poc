@@ -1,0 +1,121 @@
+{
+  "family": "testgen-service",
+  "requiresCompatibilities": ["FARGATE"],
+  "networkMode": "awsvpc",
+  "cpu": "1024",
+  "memory": "2048",
+  "runtimePlatform": {
+    "cpuArchitecture": "X86_64",
+    "operatingSystemFamily": "LINUX"
+  },
+  "executionRoleArn": "arn:aws:iam::ACCOUNT_ID:role/ecsTaskExecutionRole",
+  "taskRoleArn": "arn:aws:iam::ACCOUNT_ID:role/testgen-task-role",
+  "containerDefinitions": [
+    {
+      "name": "testgen",
+      "image": "ACCOUNT_ID.dkr.ecr.REGION.amazonaws.com/testgen-service:latest",
+      "essential": true,
+      "portMappings": [
+        {
+          "containerPort": 8080,
+          "hostPort": 8080,
+          "protocol": "tcp",
+          "name": "http"
+        }
+      ],
+      "environment": [
+        { "name": "POC_FAKE_LARK_IM",   "value": "0" },
+        { "name": "POC_FAKE_LLM",       "value": "0" },
+        { "name": "POC_FAKE_GITHUB",    "value": "0" },
+        { "name": "POC_USE_FIXTURE_PRD","value": "0" },
+        { "name": "POC_REFINE_CAP",     "value": "10" },
+        { "name": "POC_DEDUP_THRESHOLD","value": "0.85" },
+        { "name": "LLM_API_URL",        "value": "https://genai.tvlk-data.com/chat/completions" },
+        { "name": "LLM_MODEL",          "value": "gpt-4o-mini" },
+        { "name": "POC_GITHUB_REPO",    "value": "traveloka/fpr-fprtckt" },
+        { "name": "STATE_DB_PATH",      "value": "/app/data/state.db" },
+        { "name": "PYTHONUNBUFFERED",   "value": "1" }
+      ],
+      "secrets": [
+        {
+          "name": "LARK_APP_ID",
+          "valueFrom": "arn:aws:secretsmanager:REGION:ACCOUNT_ID:secret:testgen/lark/app_id-XXXXXX"
+        },
+        {
+          "name": "LARK_APP_SECRET",
+          "valueFrom": "arn:aws:secretsmanager:REGION:ACCOUNT_ID:secret:testgen/lark/app_secret-XXXXXX"
+        },
+        {
+          "name": "LARK_BOT_OPEN_ID",
+          "valueFrom": "arn:aws:secretsmanager:REGION:ACCOUNT_ID:secret:testgen/lark/bot_open_id-XXXXXX"
+        },
+        {
+          "name": "LARK_VERIFICATION_TOKEN",
+          "valueFrom": "arn:aws:secretsmanager:REGION:ACCOUNT_ID:secret:testgen/lark/verification_token-XXXXXX"
+        },
+        {
+          "name": "LARK_ENCRYPT_KEY",
+          "valueFrom": "arn:aws:secretsmanager:REGION:ACCOUNT_ID:secret:testgen/lark/encrypt_key-XXXXXX"
+        },
+        {
+          "name": "LLM_API_KEY",
+          "valueFrom": "arn:aws:secretsmanager:REGION:ACCOUNT_ID:secret:testgen/llm/api_key-XXXXXX"
+        },
+        {
+          "name": "GITHUB_TOKEN",
+          "valueFrom": "arn:aws:secretsmanager:REGION:ACCOUNT_ID:secret:testgen/github/token-XXXXXX"
+        }
+      ],
+      "mountPoints": [
+        {
+          "sourceVolume": "state-data",
+          "containerPath": "/app/data",
+          "readOnly": false
+        }
+      ],
+      "logConfiguration": {
+        "logDriver": "awslogs",
+        "options": {
+          "awslogs-group": "/ecs/testgen-service",
+          "awslogs-region": "REGION",
+          "awslogs-stream-prefix": "testgen",
+          "awslogs-create-group": "false"
+        }
+      },
+      "healthCheck": {
+        "command": [
+          "CMD-SHELL",
+          "python -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8080/healthz\")' || exit 1"
+        ],
+        "interval": 30,
+        "timeout": 5,
+        "retries": 3,
+        "startPeriod": 10
+      },
+      "stopTimeout": 30,
+      "ulimits": [
+        { "name": "nofile", "softLimit": 65536, "hardLimit": 65536 }
+      ]
+    }
+  ],
+  "volumes": [
+    {
+      "name": "state-data",
+      "efsVolumeConfiguration": {
+        "fileSystemId": "fs-XXXXXXXXXXXXXXXXX",
+        "rootDirectory": "/",
+        "transitEncryption": "ENABLED",
+        "transitEncryptionPort": 2049,
+        "authorizationConfig": {
+          "accessPointId": "fsap-XXXXXXXXXXXXXXXXX",
+          "iam": "ENABLED"
+        }
+      }
+    }
+  ],
+  "tags": [
+    { "key": "service", "value": "testgen" },
+    { "key": "env",     "value": "prod" },
+    { "key": "team",    "value": "fprtckt" }
+  ]
+}

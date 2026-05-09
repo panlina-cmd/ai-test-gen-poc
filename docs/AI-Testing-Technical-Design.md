@@ -8,314 +8,292 @@
 
 ## 0. Executive Summary
 
-**The opportunity.** AI test generation has crossed the chasm in 2026: BrowserStack's case study shows Trusted Shops cutting test creation effort by 90%; an insurance enterprise hit 80% with CoTester; a B2B SaaS reduced regression from 3 weeks to 4 hours (98%) while seeing a 65% drop in production bugs. The market is projected to grow from $57.5B (2024) to $653B (2034) at 27.5% CAGR. This is no longer experimental.
+**The opportunity.** AI testing has reached **maturity in 2026** — adoption grew **340% in 2025**, and AI now writes **41% of all production code** (QASkills, 2026). Companies with AI testing report **40-60% faster release cycles** and measurable production-incident reduction (Plaintest, *State of AI Testing 2026*). Java + LLM market: $57.5B (2024) → $653B (2034), 27.5% CAGR.
 
-**The gap.** Current Traveloka pricing-services testing has three structural problems: (1) ~50% automated coverage with QA as the bottleneck for releases; (2) requirements live in Meegle but tests are backfilled, so AC coverage is unmeasured; (3) E2E tests are non-blocking, so they're effectively useless. The cost is not just slow releases — it's defects escaping to production.
+**The risk we must engineer around.** Raw AI output is *not* trustworthy: AI-generated PRs contain **1.7× more issues** than human-written (10.83 vs 6.45 issues/PR, CodeRabbit), introduce **OWASP Top 10 vulnerabilities in 45% of cases** (Veracode), and **Java has the highest failure rate at >70%** — directly relevant to our shop. Therefore our framework is built around **Generate-and-Filter + verification** (Meta's pattern), not raw AI output.
 
-**Our approach.** A 4-stage AI testing framework where Stage 1A — *Requirement-Driven Test Generation* — turns requirements into Karate test scaffolding *before* code is written (feature-level TDD). This is the academic state of the art: APITestGenie (2026) reports 89% valid-test-script generation from requirements + API spec. We deliberately differ from vendor tools (testRigor, Mabl, Functionize) by keeping generation in our own pipeline so test code lives in our repos, runs in our CI, and stays auditable.
+**The gap.** Pricing services today: ~50% automated coverage, QA bottlenecks releases, requirements live in Meegle but tests are backfilled, E2E is non-blocking and effectively useless.
 
-**Where we are today (POC validated 2026-05-07).** End-to-end run: a real Lark task → AI extracted 7 testable ACs from unstructured prose → 8 Karate scenarios + 8 JSON fixtures generated → Draft PR opened on `traveloka/fpr-fprtckt` → Lark task auto-patched with PR link. Total human-hands time across the chain: <30 minutes.
+**Our approach.** A 4-stage × 2-path framework with **AI applied across all 8 sub-stages**, grounded in the open-source `test-master` quality skill plus our Karate/Java extensions. **Stage 1A — Requirement-Driven Test Generation** turns requirements into Karate scaffolding *before* code (feature-level TDD). Architecture follows Meta's TestGen-LLM pattern (FSE 2024): **Generate-and-Filter + mutation-guided iteration + prompt regression suite**. Meta's deployment hit **73% engineer acceptance** and improved 11.5% of all classes attempted — that's our north-star number.
 
-**What we need from leadership.**
-1. **Greenlight Phase 1** (1 team, 1 month): wire Lark Task → GitHub PR pipeline; pilot 3 real requirements; measure AI test rejection rate as the quality KPI.
-2. **Stage 2B add-on** (parallel, 1 week): turn on GitHub Copilot Coding Agent for auto-regression on existing untested modules — fastest time-to-value, no new infra needed.
-3. **Cross-team commitments**: Meegle webhook access (IT), shared LLM gateway budget, and one QA representative per pilot team to act as quality standard definer.
+**Build vs buy (Stage 1A only).** No vendor product solves req-driven acceptance-test gen for Karate. We use Diffblue/Copilot in their proper layers (3A/2B). Three reasons custom for 1A: tests as a git-tracked company asset (not vendor cloud), tight Meegle/Lark integration, LLM-provider flexibility.
 
-**Risk to be honest about.** AI tests are 60-80% mergeable on first generation; the rest needs human review. We bake this in via `@ai-generated` tags, mandatory Draft PRs, and a per-team kill-switch. We are explicitly *not* claiming AI replaces QA — we're shifting QA upstream into AC definition.
+**Operating model.** A single internal **Test Gen Service** (FastAPI) is the only thing we deploy. Each team adds 2 small files (`domain-context.yaml`, `copilot-instructions.md`) + 1 GitHub Actions workflow + a registry PR. Onboarding ≈ 4 hours per team. Tests, configs, CI all live in each team's repo.
 
-**Decision needed by leader review:** see §11.5 *Decision Points & Asks*.
+**POC status (validated 2026-05-07).** Real Lark task → 7 testable ACs extracted from prose → 8 Karate scenarios + 8 JSON fixtures → Draft PR on `traveloka/fpr-fprtckt` → Lark task auto-patched. Total human-hands time: <30 minutes.
+
+**Honest risk.** Raw AI tests are 60-80% mergeable; the rest needs human review. We bake this in via `@ai-generated` tags, mandatory Draft PRs, per-team kill-switch. We do **not** claim AI replaces QA — we shift QA upstream into AC definition.
+
+**Asks of leadership** (full detail in §6.2): (1) greenlight Phase 1 (1 team, 1 month); (2) parallel Stage 2B turn-on (existing Copilot license); (3) cross-team commitments — Meegle webhook, LLM gateway budget, 1 QA per pilot.
 
 ---
 
-## 1. Problem Statement
+## 1. Problem & Why Now
 
-| Pain Point | Impact |
+| Pain point | Impact today |
 | --- | --- |
 | Incomplete test coverage | Service/integration tests missing on many modules; defects escape to prod |
 | QA is the bottleneck | Manual regression blocks release cadence |
-| Requirements disconnected from tests | Tests backfilled after code; AC coverage gaps |
-| E2E tests insufficient and non-blocking | E2E failures don't stop deploys, so they're effectively useless |
+| Requirements disconnected from tests | Tests backfilled after code; AC coverage unmeasured |
+| E2E tests non-blocking | E2E failures don't stop deploys, so they're effectively useless |
 | High test maintenance | API changes cause mass test breakage |
 
-**Goal:** End-to-end automated testing closed loop from requirements to acceptance.
+**Why now:** 2026 is the first year AI test gen has industrial-scale evidence — full case studies in §2 below; academic SOTA, tool comparison, and market context in Appendix C.
+
+**Goal:** End-to-end automated testing closed loop from requirement → acceptance → production-discovered regression.
+
+### 1.1 Industry maturity context (2024-2026)
+
+The industry has moved through three distinct eras: **2024 was hype** (everyone demoing, few shipping); **2025 was adoption** — AI testing usage grew **+340%** as mid-size eng teams (20-100 devs) led the rollout; **2026 is maturity** — measurable outcomes (40-60% faster release cycles, lower production-incident rates) and a settled vocabulary of what works versus what was sales-deck fiction (Plaintest, *State of AI Testing 2026*).
+
+**What didn't pan out.** "Self-healing" turned out to be mostly fallback selectors, not real intelligence; "zero-effort testing" still requires human judgment on coverage and AC quality; **AI did not replace QA** — the role shifted from "person who clicks" to "person ensuring AI tests the right things," which is exactly the upstream-into-AC-definition shift we are designing for.
+
+**Where it's heading (Plaintest 2026 four trends ↔ our framework):**
+
+| Industry trend (2026) | Where we address it |
+| --- | --- |
+| Agentic Testing (PR diff → targeted tests → results posted back) | Stage 2B Copilot Agent (already shipping in this design) |
+| AI understands business context | `domain-context.yaml` per service (invariants, conventions, domain language) |
+| Testing AI-generated applications | Stage 2B regression generation + differential thresholds for `@ai-generated` files (§5.2) |
+| Shift-Left with AI | Stage 1A — tests generated at AC time, *before* code |
+
+We are **already on the maturity-curve track**, not playing catch-up.
 
 ---
 
-## 2. Core Philosophy
+## 2. Industry Validation (2024-2026)
 
-### 2.1 Code-Driven vs Requirement-Driven
+Before walking through our approach, here's what industry has actually shipped — we benchmark against these.
+
+The two Meta deployments are the most-cited industrial-scale references for LLM test generation, both Java/Kotlin native — directly comparable to our Karate/Java context.
+
+| Company / Sector | Tool / Approach | Results | Source |
+| --- | --- | --- | --- |
+| **Meta — TestGen-LLM** (Instagram, Facebook) | LLM + assured filtering | **73% engineer acceptance**; 25% increased coverage; 11.5% of all classes improved | [FSE 2024 / arXiv 2402.09171](https://arxiv.org/abs/2402.09171) |
+| **Meta — ACH** (Android Kotlin) | Mutation-guided LLM gen | **10,795 Kotlin classes** processed; 73% acceptance | [arXiv 2501.12862](https://arxiv.org/html/2501.12862v1) |
+| **Meta — TestGen-obs** | Observation-based gen (production) | 518 tests landed, 9.6M CI executions, **5,702 faults found** | [arXiv 2402.06111](https://arxiv.org/html/2402.06111v1) |
+| **Trusted Shops** (e-commerce) | BrowserStack AI Test Mgmt | -90% test creation effort, +30% release velocity | [BrowserStack case study](https://enterprise.browserstack.com/case-study/trusted-shops-achieves-90-reduction-in-test-creation-effort-with-browserstack-ai-powered-test-management) |
+| **Insurance enterprise** | CoTester | -80% test creation time; full audit traceability | [TestGrid case study](https://testgrid.io/blog/cotester-ai-test-generation-insurance-case-study/) |
+| **B2B SaaS** | Multi-agent (Claude + Playwright) | Test creation 5d→1.5d; **regression 3w→4h (-98%)**; -65% prod bugs | [QA-transformation report](https://aisoftwaredev.io/case-studies/qa-transformation/index.html) |
+| **Clearpoint Strategy** | Checksum + AI E2E | 250+ E2E in one month; **$500K/yr saved** | [Checksum case study](https://www.checksum.ai/case-studies/clearpoint-strategy-qa-automation-savings) |
+| **Netflix / Spotify** | AI journey analysis + auto-heal | Coverage 45→85%; cycle -60% | [State of AI Testing 2026](https://www.plaintest.dev/blog/state-of-ai-testing-2026/) |
+| **Uber DragonCrawl** | 110M-param specialized model | 99%+ stability; maintenance -40% | [ZenML LLMOps DB](https://www.zenml.io/llmops-database/dragoncrawl-uber-s-journey-to-ai-powered-mobile-testing-using-small-language-models) |
+| **Industry-wide (2026)** | GitClear + Veracode + CodeRabbit aggregate | AI = 41% of prod code; 1.7× more issues per PR; 45% OWASP vuln introduction; **Java >70% security failure rate**; +340% adoption in 2025 | [QASkills 2026 Playbook](https://qaskills.sh/blog/testing-ai-generated-code-sdet-playbook) · [Plaintest State of AI Testing](https://www.plaintest.dev/blog/state-of-ai-testing-2026/) |
+
+**Three universal patterns** across all enterprise deployments — plus one industry-wide signal — these are what our framework is architected to satisfy:
+
+1. **Human-in-the-loop is mandatory.** No deployment runs autonomously. Best-in-class achieve 8-10% rejection rate; we target ≤15% in Phase 1.
+2. **Generate-and-filter beats one-shot generation.** Meta filters down to ~25% of raw candidates. Our §1A.6 adopts this.
+3. **Acceptance rate is *the* north-star metric.** Meta's 73% (both TestGen-LLM 2024 and ACH 2024-Q4) appears to be a stable best-in-class number; that's our Phase 2 target.
+4. **Java needs hardening more than other stacks.** Veracode 2026: AI-generated Java fails security tests >70% of the time vs 38-45% for Python/JS/C#. Our SAST + dependency audit gates (§4.4 2B.x security hardening) are non-negotiable for our shop.
+
+---
+
+## 3. Approach
+
+### 3.1 Code-Driven vs Requirement-Driven
 
 ```
 ❌ Code-Driven: code written → AI backfills tests → tests verify "what code does"
 ✅ Requirement-Driven: requirements defined → AI generates tests → tests verify "requirements met"
 ```
 
-Code-Driven tests can perfectly cover a buggy implementation (they learned it from the code). Requirement-Driven tests are implementation-independent and detect deviations from business intent.
+Code-Driven tests can perfectly cover a buggy implementation. Requirement-Driven tests are implementation-independent and detect deviations from business intent. Stage 1A is *feature-level TDD*: traditional TDD writes a failing unit test before code; Stage 1A generates failing acceptance tests from the requirement.
 
-We call this Stage 1A — the foundation of our 4-stage framework. It's *feature-level TDD*: traditional TDD writes a failing unit test before code; Stage 1A generates a failing acceptance test from the requirement before development.
-
-### 2.2 End-to-End Lifecycle
+### 3.2 End-to-End Lifecycle (closed loop)
 
 ```
 ① Requirement defined in Meegle (PM + QA on AC)
        │  webhook
        ▼
-② AI Test Gen Service: LLM produces multi-layer Karate tests from AC + domain context
+② Test Gen Service (Stage 1A): LLM produces multi-layer Karate tests
        │
        ▼
-③ Review + commit to repo, tagged @req-{ID}; Meegle field linked_test_prs updated
+③ Review + commit to repo, tagged @req-{ID}; Meegle linked_test_prs updated
        │
        ▼
 ④ Development (tests already exist; devs run locally → natural TDD)
+       │  parallel: Stage 2A (property) + 2B (Copilot regression on PR)
+       ▼
+⑤ PR → CI runs requirement-linked tests + Stage 1B (contract verification)
        │
        ▼
-⑤ PR → CI runs all requirement-linked tests
+⑥ Acceptance Gate (Stage 3): pass → deploy + Meegle status; fail → block + auto-bug
        │
        ▼
-⑥ Acceptance Gate: pass → deploy + Meegle status; fail → block + auto-bug ticket
+⑦ Production: Stage 4A health runner + Stage 4B AI scans logs/traces/SLO burns
+       │
+       └──▶ ⑧ Auto-bug + Draft PR with @prod-discovered Karate scenario
+            └──▶ Loops back to ① (becomes a new requirement / regression)
 ```
 
-### 2.3 Framework Architecture (4 Stages)
+The lifecycle is **closed-loop**: Stage 4B feeds prod failures back into the requirement layer, so the framework keeps learning.
+
+### 3.3 Framework Architecture (4 stages × 2 paths = 8 sub-stages)
 
 ```
 Stage 1: REQUIREMENT             Stage 2: DEVELOPMENT
 ┌────────────────────────┐       ┌────────────────────────┐
-│ 1A Requirement-Driven  │       │ 2A Property-Based      │
-│    Test Gen ⭐         │       │    (jqwik)             │
-│ 1B Contract Testing    │       │ 2B Copilot Coding Agent│
+│ 1A Req-Driven Test Gen │       │ 2A Property-Based      │
+│    ⭐ ★★★★             │       │    (jqwik)         ★★  │
+│ 1B Contract Testing ★★ │       │ 2B Copilot Agent ★★★★  │
 └────────────────────────┘       └────────────────────────┘
 
 Stage 3: RELEASE                 Stage 4: PRODUCTION
 ┌────────────────────────┐       ┌────────────────────────┐
-│ 3A QA Regression Auto  │       │ 4A Health Runner       │
-│ 3B E2E Critical Flow   │       │    (Synthetic Mon)     │
-│    (Acceptance Gate)   │       │                        │
+│ 3A QA Conversion ★★★★  │       │ 4A Health Runner       │
+│ 3B E2E + AI healing    │       │    + classifier  ★★★   │
+│    ★★★ (Accept Gate)   │       │ 4B Prod Obs → test ★★★ │
 └────────────────────────┘       └────────────────────────┘
+
+★★ = AI assists | ★★★ = AI decides + human approves | ★★★★ = AI primary actor
+Full mechanism + automation-target matrix in Appendix A.
 ```
 
-| Stage | When | Key Question |
-| --- | --- | --- |
-| 1 Requirement | Before code | "Are we building the right thing?" |
-| 2 Development | During coding & PR | "Is the code correct and safe?" |
-| 3 Release | Pre-deploy | "Is it ready to ship?" |
-| 4 Production | Post-deploy | "Is it still working?" |
+| Sub-stage | Role |
+| --- | --- |
+| **1A** | LLM produces Karate scenarios from AC + domain context |
+| **1B** | LLM drafts SCC/Pact contracts from PR diff + breaking-change risk |
+| **2A** | LLM translates `domain-context.yaml` invariants → jqwik `@Property` |
+| **2B** | Copilot Coding Agent generates regression tests from PR diff |
+| **3A** | LLM bulk-converts QA spreadsheets → Karate at corpus scale (largest legacy ROI) |
+| **3B** | LLM stitches journey graphs, self-heals locators, classifies flakiness |
+| **4A** | Cron canaries + LLM failure classifier + alert dedup + anomaly detection |
+| **4B** | LLM scans prod logs/traces/customer reports → opens Draft PR with `@prod-discovered` |
 
-**Stage 1A vs Stage 2B** — both AI-generated, opposite purposes:
+**Three AI-generation roles, complementary not redundant** (1A + 2B + 4B):
 
-| | 1A: Requirement-Driven | 2B: Code-Driven |
-| --- | --- | --- |
-| Trigger | Meegle / Lark Task event | Code PR submitted |
-| Verifies | Built the right thing | Didn't break existing |
-| Best for | New feature acceptance | Regression protection |
-
-Both together form the complete solution.
-
----
-
-## 3. Test Type Taxonomy
-
-| | Service Test | E2E Test | Health Check |
+| | 1A: Requirement-driven | 2B: Code-driven | 4B: Production-driven |
 | --- | --- | --- | --- |
-| Scope | Single-service API | Cross-service flow | Single-service liveness |
-| Framework | Karate + JUnit5 | Karate + JUnit5 | Karate + JUnit5 |
-| Tag | `@{service}` | `@e2e @{service}` | `@health @{service}` |
-| Environment | Isolated/staging | Full staging | **Production** + staging |
-| Trigger | PR phase | Post-deploy to staging | Cron every 15 min |
-| Blocks deploy | Yes (target) | Yes (target) | No (alerts post-hoc) |
+| Trigger | Meegle / Lark Task | PR submitted | Prod logs / SLO burns / customer reports |
+| Verifies | Built the right thing | Didn't break existing | Reproduces real failures we missed |
 
-**Where AI-generated tests land:**
+### 3.4 Test Placement Summary
 
-| Source | Target | Tag |
+AI-generated tests land in three target buckets, all in the team's existing repo:
+
+| Source | Lands in | Tags |
 | --- | --- | --- |
-| Stage 1A (single service AC) | Service Test (~80%) | `@{svc} @ai-generated @req-{ID}` |
-| Stage 1A (cross-service AC) | E2E Test (~20%) | `@e2e @{svc} @ai-generated @req-{ID}` |
-| Stage 2B (Copilot) | Service Test (~100%) | `@{svc} @ai-generated @copilot-agent` |
-| Stage 4A (Health Runner) | Health Check (manual) | `@health @{svc}` |
+| Stage 1A single-service AC | Service Test (~80%) | `@{svc} @ai-generated @req-{ID}` |
+| Stage 1A cross-service AC | E2E Test (~20%) | `@e2e @{svc} @ai-generated @req-{ID}` |
+| Stage 2B Copilot regression | Service Test (~100%) | `@{svc} @ai-generated @copilot-agent` |
+| Stage 4A canary cron | Health Check | `@health @{svc}` |
+| Stage 4B prod-discovered | Service Test (quarantined) | `@ai-generated @prod-discovered @from-incident-{ID}` |
+
+All run on Karate + JUnit5. Service Tests block at PR phase; E2E blocks at deploy phase; Health Check is post-deploy alerting (non-blocking).
 
 ---
 
-## 4. Stage-by-Stage Architecture
+## 4. Stage-by-Stage Detail
 
-### Stage 1A — Requirement-Driven Test Generation ⭐
+> AI's role intensity (★ rating) and concrete AI mechanisms per sub-stage are tabulated in Appendix A. Each section below focuses on *how the stage actually runs*.
+
+### 4.1 Stage 1A — Requirement-Driven Test Generation ⭐
 
 **Goal:** Tests exist before code.
 
-**Scope:** Stage 1A applies to *feature-level* changes that have a Meegle (or equivalent) requirement. Refactors, infra, perf optimization that don't map to a requirement bypass Stage 1A — they're covered by Stage 2B (Copilot regression) + Stage 2A (property invariants). PRs without a linked requirement must be labeled `no-requirement` to opt out.
+**Scope:** Feature-level changes that have a Meegle/PRD requirement. Refactors and infra changes bypass 1A and rely on 2A/2B; PRs without a linked requirement must carry `no-requirement` label.
 
-**Trigger conditions:**
+**Triggers:** Meegle webhook (production) or Lark Task (POC bootstrap, no IT setup needed).
 
-```yaml
-triggers:
-  # Production trigger (preferred; requires Meegle webhook + signing key)
-  - source: Meegle
-    event: requirement_created | requirement_updated | ac_added
-    action: generate_acceptance_tests
-  - source: Meegle
-    event: requirement_status_changed_to_dev
-    action: finalize_test_baseline   # See §1A.4 AC Change Workflow
+**1A.1 Unified pathway (shared with 2B).** Same Test Gen Service handles both — only trigger and prompt template differ. The service is a thin adapter: parse trigger → load `stage1a-*.j2` → fetch `domain-context.yaml` from target repo → file Copilot-assigned issue. The service does *not* call the LLM directly; Copilot Agent owns code generation.
 
-  # POC / bootstrap trigger (no IT setup; uses Lark Task)
-  - source: Lark Task
-    event: task_created_in_tasklist("AI Test Gen") | task_status_pending
-    action: generate_acceptance_tests
-```
-
-#### 1A.1 Unified Generation Pathway
-
-Stage 1A and Stage 2B share *one* execution path; only the trigger and prompt template differ. This keeps ops to a single service:
-
-```
-┌────────────────────┐
-│ Trigger Source     │
-├────────────────────┤
-│ A. Meegle webhook  │     ┌───────────────────┐    ┌─────────────────┐
-│ B. Lark Task       │ ──▶ │ Test Gen Service  │ ──▶│ GitHub Issue    │
-│ C. PR file diff    │     │ (thin adapter +   │    │ assigned to     │
-│    (Stage 2B)      │     │  prompt builder)  │    │ Copilot Agent   │
-└────────────────────┘     └─────────┬─────────┘    └────────┬────────┘
-                                     │                       │
-                            ┌────────▼────────┐     ┌────────▼────────┐
-                            │ Prompt Template │     │ Generates tests │
-                            │ + Domain Ctx    │     │ Opens Draft PR  │
-                            │ (per repo file) │     │ Adds @req-{ID}  │
-                            └─────────────────┘     └─────────────────┘
-```
-
-The Test Gen Service is a thin adapter: parse trigger → load prompt template (`stage1a-meegle.j2` / `stage1a-lark-task.j2` / `stage2b-pr-diff.j2`) → fetch `domain-context.yaml` from the *target repo's main branch* (each team owns their context) → file a Copilot-assigned issue. The service does **not** call the LLM directly — Copilot Agent owns code generation, same as Stage 2B.
-
-#### 1A.2 Service Skeleton (FastAPI sample)
-
-Full code in [POC repo `tools/test_gen/poc.py`](https://github.com/panlina-cmd/ai-test-gen-poc/blob/main/tools/test_gen/poc.py). The webhook handler must:
+**1A.2 Service skeleton (FastAPI sample).** Webhook handler verifies signature, checks the per-team feature flag, fetches `domain-context.yaml` from the target repo's `main`, and files a Copilot-assigned issue. Full source in [POC repo `tools/test_gen/poc.py`](https://github.com/panlina-cmd/ai-test-gen-poc/blob/main/tools/test_gen/poc.py).
 
 ```python
-@app.post("/webhook/meegle")
-async def handle_meegle_webhook(payload, x_meegle_signature, raw_body):
-    if not verify_hmac_sha256(raw_body, env.MEEGLE_WEBHOOK_SECRET, x_meegle_signature):
-        raise HTTPException(401, "Invalid webhook signature")
-    if not feature_flag(payload.service, "ai_test_gen_enabled"):
-        return {"status": "skipped_by_feature_flag"}
-
-    context = await load_domain_context(repo_for(payload.service))   # from repo's main, not hardcoded
-    issue = await open_copilot_issue(payload, context, prompt="stage1a-meegle.j2")
-    return {"issue_url": issue.url}
+@app.post("/webhooks/meegle")
+async def on_meegle_event(req: Request):
+    body = await req.body()
+    verify_hmac(body, req.headers["X-Meegle-Signature"])              # signature check
+    event = json.loads(body)
+    if not feature_flags.get(event["repo"], {}).get("ai_test_gen_enabled"):
+        return {"skipped": "feature_flag_off"}
+    ctx = github.fetch_file(event["repo"], "domain-context.yaml", ref="main")
+    prompt = render("stage1a-acceptance-gen.j2", event=event, ctx=ctx)
+    issue = github.create_issue(event["repo"],
+                                title=f"[AI Tests] {event['req_id']}: {event['title']}",
+                                body=prompt, assignees=["copilot"])
+    return {"issue": issue.url}
+# Full source: https://github.com/panlina-cmd/ai-test-gen-poc/blob/main/tools/test_gen/poc.py
 ```
 
-Per-team `domain-context.yaml` (lives in target repo) declares: domain, test framework, base URL var, key concepts, business invariants. See POC repo for an example.
+**1A.3 PR ↔ Requirement binding.** CI enforces every PR answer "which requirement(s)?" via PR title (`(FPRICE|XYZ)-\d+`), PR body `Requirements: <ID>`, or `no-requirement` label. Bi-directional fields:
 
-#### 1A.3 PR ↔ Requirement Binding
-
-The Acceptance Gate (§7) needs every PR to answer: *which requirement(s) am I implementing?* CI enforces:
-
-```yaml
-rules:
-  - PR title or branch name must match: (FPRICE|XYZ)-\d+
-  - OR PR body must contain: "Requirements: <ID>[, <ID>]*"
-  - OR PR labeled `no-requirement` (with reason in body)
-on_violation: block_merge
-```
-
-**Bi-directional fields:**
-
-| Direction | Storage | Maintained by |
-| --- | --- | --- |
-| Repo → Req | `@req-{ID}` tag in `.feature` (greppable) | Test Gen / Copilot |
-| Req → Repo | Meegle field `linked_test_prs` (URL array) | Test Gen Service |
-| Req → Repo | Meegle field `linked_test_files` (path array) | Test Gen Service on merge |
-
-A `traceability check {req_id}` CLI in test-master verifies both ends agree.
-
-#### 1A.4 AC Change Workflow
-
-| Scenario | Action |
+| Direction | Storage |
 | --- | --- |
-| AC changes before tests merged | Push new commit to existing AI Tests PR; QA re-approves the diff |
-| AC changes after tests merged | Open amend PR `ai-tests/req-{ID}-v2`; tag scenarios `@req-{ID}@v2`; old marked `@superseded` |
-| Stale baseline (nightly job) | Compare `hash(Meegle AC)` vs hash stored in `@req` tag comment; flag if drifted |
+| Repo → Req | `@req-{ID}` tag in `.feature` (greppable) |
+| Req → Repo | Meegle field `linked_test_prs` (URL array), `linked_test_files` (path array) |
 
-#### 1A.5 Lark Task POC Path (Bootstrap)
+**1A.4 AC change workflow.** AC changes before merge → push to existing PR. AC changes after merge → open `ai-tests/req-{ID}-v2`, tag scenarios `@req-{ID}@v2`, mark old `@superseded`. Nightly job hashes Meegle AC vs `@req` tag comment; flags drift.
 
-For teams without Meegle webhook access, Lark Task acts as both trigger and review surface. Once Meegle is wired, Lark Task transitions to review-only.
+**1A.5 Lark Task POC path.** For teams without Meegle webhook access. Tasklist `"AI Test Gen — {team}"`; task summary `[AI Tests] {req_id}: {title}`; description has `## Acceptance Criteria` block with `[ACn]` items. Idempotency via `client_token = ai-test-gen-{requirement_id}`. Once Meegle is wired, Lark transitions to review-only.
 
-**Tasklist convention:**
-
-| Field | Value |
-| --- | --- |
-| Tasklist | "AI Test Gen — {team}" (one per team) |
-| `summary` | `[AI Tests] {req_id}: {short title}` |
-| `description` | Markdown with `## Acceptance Criteria` block, items prefixed `[ACn]` |
-| `origin.href.url` | Link to Meegle/PRD doc |
-| `custom_fields` | `service`, `requirement_id`, `pr_url`, `status` (single-select: pending/generating/generated/reviewed/merged/failed) |
-
-**Description template:**
-
-```markdown
-## Service
-fprtckt
-
-## Requirement ID
-FPRICE-1234
-
-## Acceptance Criteria
-- [AC1] Single adult domestic one-way returns valid fare
-- [AC2] Multi-passenger (2-9) returns total = single fare * passenger count
-
-## Out of Scope
-- International routes (covered by FPRICE-2000)
-```
-
-**Idempotency:** `client_token = "ai-test-gen-{requirement_id}"`. Re-opening a task pushes new commits to the same PR rather than opening a new PR.
-
-**Polling vs event subscription:**
-
-| Mode | Setup | Latency | Recommended |
-| --- | --- | --- | --- |
-| Polling `task_v2_task_list` | Trivial | ~30s | POC week 1 |
-| Lark Open Platform event subscription | App registration | <2s | Production |
-
----
-
-### Stage 1B — Contract Testing (API Compatibility)
-
-**Goal:** Catch breakage when upstream services change APIs, in *their* CI before they deploy.
+**1A.6 Generate-and-Filter + mutation-guided quality.** Adopted from Meta TestGen-LLM/ACH (the de facto industry pattern; see §2). Don't trust any single generation; generate many, filter strictly:
 
 ```
-Consumer            Contract             Provider
-(booking)        "I expect POST /fare    (fprtckt)
-                  to return {totalFare,
-                  currency, breakdown}"
-
-Consumer writes contract → Provider verifies in CI → Deploy only if contracts pass
+┌──────────────────────────────────────────────────────────┐
+│ LLM (n=5 candidates, temp=0.7)                            │
+└──────────────────────────┬───────────────────────────────┘
+                           ▼
+┌──────────────────────────────────────────────────────────┐
+│ Filter 1 — structural validity                            │
+│   Karate syntax · JSON paths · tags · AC mapping          │
+└──────────────────────────┬───────────────────────────────┘
+                           ▼  ~70% survive
+┌──────────────────────────────────────────────────────────┐
+│ Filter 2 — uniqueness + LLM-as-judge                      │
+│   test-master anti-pattern rubric                         │
+└──────────────────────────┬───────────────────────────────┘
+                           ▼  ~50% survive
+┌──────────────────────────────────────────────────────────┐
+│ Filter 3 — coverage delta                                 │
+│   FAILS pre-impl  OR  ADDS branch coverage post-impl      │
+└──────────────────────────┬───────────────────────────────┘
+                           ▼  ~25% survive (Meta's rate)
+                       Draft PR
 ```
 
-**Tooling:**
+**Mutation-guided iteration (Phase 2).** Once impl lands and AI tests pass, run [PIT](https://pitest.org/) on `@ai-generated` scenarios. Surviving mutants feed back to LLM ("these mutations were not caught — generate scenarios that kill them"). Mutation-score targets: senior humans 78%, AI+human 74%, AI alone 58-62% — **our Phase 2 target ≥70%**. Mutation score replaces line coverage as primary KPI: 98% line coverage can still miss 25% of injected bugs.
 
-| Scenario | Tool | Rationale |
+**Prompt regression suite (Promptfoo/LangSmith pattern).** Every prompt edit gates through goldens at `tools/test_gen/prompts/eval/`. Checks: scenario count ±1 of expected, exact tag set, ≥1 negative per AC, tautological-assertion ratio <5%, cosine similarity to golden ≥0.85. Below threshold → prompt PR blocked.
+
+**`@assumed-spec` tag.** When AI must guess unspecified API behavior (e.g. error code on missing field), it tags the assumption with `@assumed-spec` rather than guessing silently. Reviewer must resolve before removing the tag. This is our explicit honesty mechanism for unknown specs.
+
+> Service skeleton + prompt templates: see [POC repo `tools/test_gen/`](https://github.com/panlina-cmd/ai-test-gen-poc/tree/main/tools/test_gen).
+
+### 4.2 Stage 1B — Contract Testing
+
+**Goal:** Catch upstream API breakage in *their* CI before they deploy.
+
+**Tooling:** Spring Cloud Contract (Java native, no broker), Pact (multi-language), Buf+Protovalidate (gRPC), OpenAPI diff (REST). Provider-side contracts in `src/test/resources/contracts/`; verification runs in `./gradlew build`.
+
+**1B.1 AI augmentation.** Contract testing historically fails at adoption because writing contracts is friction-heavy. AI removes the friction:
+
+| Trigger | AI mechanism | Output |
 | --- | --- | --- |
-| Java / Spring Boot | Spring Cloud Contract | Native, no broker |
-| Multi-language | Pact | Language-agnostic, broker |
-| gRPC | Buf + Protovalidate | Schema-first |
-| REST | OpenAPI diff + Optic | Detects breaking changes |
+| Provider PR touches `@RestController` | LLM diffs response shape → drafts SCC `Contract` Groovy DSL | PR comment with proposed contract |
+| Consumer PR touches `@FeignClient` | LLM extracts assumed shape → checks against published contracts | Draft consumer contract + Lark to provider team |
+| Nightly | LLM compares prod traffic samples to declared contracts | Drift report |
+| Per-PR | LLM scores diff: 0 (additive) / 1 (deprecating) / 2 (breaking) | CI status check, auto-label `breaking-change` |
 
-Provider-side contracts live under `src/test/resources/contracts/`. Consumer pulls stubs via `@AutoConfigureStubRunner`. Contract verification runs as part of `./gradlew build`.
+AI surfaces; humans approve cross-team contracts. Plug points: `stage1b-contract-draft.j2`, `stage1b-risk-classify.j2`. Internal estimate: contract authorship 2h → 10min.
 
----
+### 4.3 Stage 2A — Property-Based Testing
 
-### Stage 2A — Property-Based Testing
+**Goal:** Find edge cases human-written tests miss by defining invariants and generating thousands of random inputs.
 
-**Goal:** Find edge cases human-written tests miss by defining invariants and letting the framework generate thousands of random inputs.
+**Tooling:** jqwik (Java). Each team's `domain-context.yaml` declares invariants like `"totalFare = baseFare + tax + surcharge + serviceFee"`.
 
-**Tooling:** jqwik (Java). Industry references: QuickCheck, Hypothesis, Amazon, Jane Street.
+**2A.1 AI augmentation.** Hard part of property testing is *defining the right invariants and generators* — most teams write 3 trivial properties and stop. AI fixes both ends:
 
-```java
-@Property
-void totalFareEqualsComponentSum(@ForAll("validFareRequests") FareRequest req) {
-    FareResponse r = fareCalculator.calculate(req);
-    long expected = r.getBaseFare() + r.getTax() + r.getSurcharge() + r.getServiceFee();
-    assertThat(r.getTotalFare()).isEqualTo(expected);
-}
-```
+| Step | AI mechanism |
+| --- | --- |
+| **Invariant translation** | LLM reads `domain-context.yaml` invariants (English) → emits jqwik `@Property` Java code with `@ForAll` parameters |
+| **Implicit invariant mining** | LLM reads existing service tests + prod traffic → suggests *new* invariants holding across all observed traffic |
+| **Generator distribution synthesis** | LLM derives realistic value distributions from JSON fixtures (lognormal fares, weighted routes) → `@Provide` methods |
+| **Edge-case attack list** | LLM produces numbered edge-case list per invariant → `@From("attackInputs")` parameter sets |
 
-Each team defines their invariants in `domain-context.yaml`:
+`domain-context.yaml` declares the invariants in plain English:
 
 ```yaml
 invariants:
@@ -325,127 +303,169 @@ invariants:
     - "same input → same output (idempotent)"
 ```
 
-**Property-Based vs Model-Based:**
+The LLM emits a corresponding jqwik `@Property` test, tagged for traceability:
 
-| Approach | Best for | Generates |
-| --- | --- | --- |
-| Property-Based | Algorithm-intensive logic | Random input combinations |
-| Model-Based | Complex workflows | All valid state transition paths |
-
-Both compose: Model-Based ensures path coverage; Property-Based ensures invariants hold within each path.
-
----
-
-### Stage 2B — AI Coding Agent for Regression Tests
-
-**Goal:** Auto-generate regression tests when code changes — complementary to Stage 1A's business tests.
-
-```
-Dev pushes code → GitHub Action detects "src changed but no test update"
-                ↓
-Auto-create Issue with @copilot assignee
-                ↓
-Copilot Agent: reads endpoint diff → studies existing test patterns → generates .feature
-              → runs tests until passing → opens Draft PR
-                ↓
-Dev reviews and merges
+```java
+@Property
+@Tag("@fprtckt") @Tag("@ai-generated") @Tag("@stage-2a")
+void totalFareEqualsComponentSum(@ForAll("realisticFares") FareRequest req) {
+    FareResponse r = fareCalculator.calculate(req);
+    assertThat(r.getTotalFare())
+        .isEqualTo(r.getBaseFare() + r.getTax() + r.getSurcharge() + r.getServiceFee());
+}
 ```
 
-**Trigger workflow** (`.github/workflows/auto-gen-tests.yml`):
+Invariants are now **versioned source of truth** in `domain-context.yaml`, not buried in test code. Same Generate-and-Filter pipeline (§1A.6). Plug point: `stage2a-property-gen.j2`.
 
-```yaml
-on:
-  pull_request:
-    paths: ['fpc-*/src/main/**']
-jobs:
-  check-test-coverage:
-    steps:
-      - run: |
-          # detect modules with src changes but no test directory
-          ./scripts/detect-untested-modules.sh > /tmp/untested
-      - if: steps.detect.outputs.untested != ''
-        uses: actions/github-script@v7
-        with:
-          script: |
-            await github.rest.issues.create({
-              title: `[Auto] Generate service tests for ${mod}`,
-              assignees: ['copilot'],
-              labels: ['ai-generated-tests']
-            });
-```
+### 4.4 Stage 2B — Copilot Coding Agent for Regression
+
+**Goal:** Auto-generate regression tests when code changes — complementary to 1A's business tests.
+
+**Flow:** Dev pushes code → Action detects "src changed but no test update" → auto-creates Issue with `@copilot` assignee → Copilot reads diff + existing test patterns → generates `.feature` → opens Draft PR.
 
 **Detection beyond "directory exists":**
 
+| Condition | Action |
+| --- | --- |
+| `no_test_directory` | generate full test suite |
+| `coverage_delta < -5%` | generate tests for uncovered paths |
+| `new_public_method_no_test` | generate method-level tests |
+
 ```yaml
-detection_strategy:
-  - condition: no_test_directory          → action: generate_full_test_suite
-  - condition: coverage_delta < -5%       → action: generate_tests_for_uncovered_paths
-  - condition: new_public_method_no_test  → action: generate_method_level_tests
+# .github/workflows/auto-gen-tests.yml
+on:
+  pull_request:
+    paths: ['src/main/**']
+jobs:
+  detect-and-gen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - id: detect
+        run: ./scripts/detect-untested-modules.sh > untested.json
+      - if: steps.detect.outputs.has_untested == 'true'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            github.rest.issues.create({ ...context.repo,
+              title: `[Copilot] Regression tests for PR #${context.payload.pull_request.number}`,
+              body: require('fs').readFileSync('untested.json','utf8'),
+              assignees: ['copilot'], labels: ['ai-generated','stage-2b'] });
 ```
 
-**Setup:** repo root needs `copilot-instructions.md` with: target test path, framework, tag conventions, quality requirements (see POC repo for an example).
+**Setup:** repo root needs `copilot-instructions.md` enumerating tag conventions + the 7-mode anti-pattern rubric (see §5.1). Stage 2B uses existing GitHub Copilot license — fastest time-to-value, no new infra.
 
----
+**2B.x Security hardening for AI-generated code.** Java has the worst AI-security failure rate of any major language (>70%, Veracode 2026). For our shop this layer is mandatory, not optional. Every PR that touches `@ai-generated` files runs through SAST + dependency audit + secret scanning before merge:
 
-### Stage 3A — QA Test Automation
-
-**Goal:** Convert QA manual regression cases into automated Karate scripts running in pipeline.
-
-**QA role shift:** test executor → quality standard definer (participates in AC writing, reviews AI-generated tests).
-
-**Process:**
-1. QA provides regression cases (docs/spreadsheets)
-2. AI converts each to a `.feature` file
-3. QA reviews for business-logic accuracy
-4. Add to pipeline as blocking step
-
-**Pipeline integration:**
-
-```
-Staging Deploy
-├── Service Tests (blocking)               ← existing
-├── E2E Tests (blocking)                   ← expanded (Stage 3B)
-├── QA Regression Tests (blocking)         ← NEW
-├── Frequent Path Tests (optional)         ← NEW: high-traffic monitoring
-└── Production Deploy (only if all blocking pass)
+```yaml
+# .github/workflows/ai-security-gate.yml (excerpt)
+jobs:
+  sast:
+    steps:
+      - uses: returntocorp/semgrep-action@v1
+        with:
+          config: >-
+            p/owasp-top-ten
+            p/java
+            p/secrets
+  dep-audit:
+    steps:
+      - run: ./gradlew dependencyCheckAnalyze
+            -Dorg.owasp.dependencycheck.failBuildOnCVSS=7
+  secret-scan:
+    steps:
+      - uses: gitleaks/gitleaks-action@v2
 ```
 
----
+Failure on any of `sast`, `dep-audit`, or `secret-scan` blocks the merge. Aligns with the **"Harden" step** of the Vibe-then-Verify pattern (Generate → Validate → Test → Harden) from the QASkills 2026 Playbook.
 
-### Stage 3B — E2E Critical Flow Tests
+### 4.5 Stage 3A — QA Test Automation (largest AI ROI layer)
+
+**Goal:** Convert the *legacy* QA corpus (Confluence/spreadsheets/Lark Docs accumulated over years) into automated Karate scripts.
+
+**Why this is the biggest AI opportunity:** Stage 1A handles new requirements going forward. Stage 3A handles the backlog — typically 500-2000 manual cases per service. This is exactly the workload Meta TestGen-LLM proved at scale.
+
+**3A.1 Conversion pipeline (4-stage AI assembly line):**
+
+```
+QA corpus (Confluence / Spreadsheet / Lark Docs)
+        │
+        ▼
+┌──────────────────────────────────────────────────────────┐
+│ Stage A — INGEST                                          │
+│   Crawler reads source docs → JSON case spec              │
+│   AI: structure-aware parser (handles tables, screenshots)│
+└────────────────────────┬─────────────────────────────────┘
+                         │
+                         ▼
+┌──────────────────────────────────────────────────────────┐
+│ Stage B — CLASSIFY                                        │
+│   LLM tags each case as:                                  │
+│     • convertible    → Stage C                            │
+│     • duplicate      → links to existing scenario         │
+│     • obsolete       → marks for QA archive               │
+│     • needs-rewrite  → blocks on AC clarification         │
+└────────────────────────┬─────────────────────────────────┘
+                         │
+                         ▼
+┌──────────────────────────────────────────────────────────┐
+│ Stage C — CONVERT  (Generate-and-Filter, §4.1.6)          │
+│   N candidate Karate scenarios per case                   │
+│   Filter: validity + uniqueness vs corpus                 │
+└────────────────────────┬─────────────────────────────────┘
+                         │
+                         ▼
+┌──────────────────────────────────────────────────────────┐
+│ Stage D — REVIEW (batch UI for QA)                        │
+│   One PR per N cases (e.g. 50/PR)                         │
+│   Side-by-side: original case ↔ Karate scenario           │
+│   QA approves / rewrites / rejects                        │
+│   `test-master` rubric scores each conversion             │
+└──────────────────────────────────────────────────────────┘
+```
+
+**3A.2 Tagging:**
+
+| Source | Tag | Path |
+| --- | --- | --- |
+| Confluence regression | `@qa-regression @ai-converted @qa-{caseId}` | `service-test/.../qa-converted/{module}/` |
+| Spreadsheet smoke | `@smoke @ai-converted` | `service-test/.../qa-converted/smoke/` |
+| High-traffic prod path | `@frequent-path @ai-mined` | `service-test/.../qa-converted/frequent/` |
+
+**3A.3 Capacity (real numbers).** ~300 cases/day LLM throughput, ~70% acceptance target, ~2 weeks per service corpus, ~$200 LLM + 80h QA review per service. **Largest single defensible ROI claim**: multi-month manual conversion → 2-week AI-assisted conversion.
+
+**QA role shift:** test executor → quality standard definer. Plug points: `stage3a-classify.j2`, `stage3a-convert.j2`.
+
+### 4.6 Stage 3B — E2E Critical Flow
 
 **Goal:** Cross-service business flow validation, blocking deployment.
 
-**Auto-promotion from Stage 1A:** scenarios tagged `@e2e @ai-generated` are auto-included in the E2E suite manifest. No file moves required.
+**Auto-promotion from 1A:** scenarios tagged `@e2e @ai-generated` are auto-included in the E2E suite manifest — no file moves required.
 
-**Make E2E blocking:**
+**Make E2E blocking:** in CI, `--tags @e2e` failures → `exit 1` → blocks production deploy.
 
-```yaml
-- name: Run E2E Tests
-  run: SERVICE=fprtckt ./gradlew :service-test:test -Dkarate.options="--tags @e2e"
-- name: Block on E2E failure
-  if: failure()
-  run: exit 1   # blocks production deploy
-```
+**3B.1 AI augmentation** — three pain points, three AI fixes:
 
-For complex workflows, define a state machine; auto-generate paths from it (Model-Based Testing).
+| Pain | AI mechanism |
+| --- | --- |
+| **Coverage gaps** | LLM walks `@e2e` scenarios → builds journey graph → identifies under-covered transitions |
+| **Brittleness from schema drift** | LLM correlates Stage 1B contract changes + recent E2E failures → opens self-heal PR with `@ai-healed` |
+| **Flakiness classification** | LLM classifies failure as `flaky-timing / flaky-data / real-regression / infra` from logs + 7-day trend |
+| **Journey from Stage 4B prod traffic** | LLM analyzes (sanitized) prod traces → top 20 actual user journeys → corresponding E2E suite |
 
----
+Industry validation: Spotify, Netflix, Mabl, testRigor all do journey-graph + self-healing. We replicate at the service-test layer rather than buying a UI tool. Plug points: `stage3b-journey-stitch.j2`, `stage3b-self-heal.j2`, `stage3b-flake-classify.j2`.
 
-### Stage 4A — Health Runner (Synthetic Monitoring)
+### 4.7 Stage 4A — Health Runner (Synthetic Monitoring)
 
-**Goal:** Continuously verify production health — catch issues that only appear post-deploy (memory leaks, data drift, slow degradation).
+**Goal:** Continuous prod health verification — catch what only appears post-deploy (memory leaks, data drift, slow degradation). **This is monitoring, not testing.**
 
-**This is NOT a test, it's monitoring.**
-
-| | Service Test / E2E | Health Runner |
+| | Service/E2E Test | Health Runner |
 | --- | --- | --- |
-| Purpose | Verify "behavior correct" | Verify "alive, not degrading" |
 | Timing | CI/CD | 24/7 every 15 min |
 | Environment | Staging | **Production** + staging |
-| Failure means | Bug, block deploy | Degradation, alert/rollback |
+| Failure means | Bug → block deploy | Degradation → alert/rollback |
 
-**Implementation:**
+**Implementation:** GitHub Actions cron (`*/15 * * * *`) running `--tags @health` against canaries. References: Netflix Kayenta, Uber synthetic, Google SRE probers.
 
 ```yaml
 # .github/workflows/health-runner.yml
@@ -456,81 +476,419 @@ jobs:
     strategy:
       matrix:
         environment: [staging, prod-canary]
+    runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - run: SERVICE=fprtckt ENV=${{ matrix.environment }}
               ./gradlew :service-test:test -Dkarate.options="--tags @health"
       - if: failure()
-        run: curl -X POST $LARK_WEBHOOK_URL -d '{"text":"Health check FAILED"}'
+        run: curl -X POST $LARK_WEBHOOK_URL -H 'Content-Type: application/json'
+                  -d '{"text":"Health check FAILED on ${{ matrix.environment }} — run ${{ github.run_id }}"}'
 ```
 
-Industry references: Netflix Kayenta (canary analysis), Uber synthetic traffic, Google SRE probers + SLO alerting.
+**4A.1 AI augmentation** — the cron is 30 lines; the *intelligence* makes 4A useful instead of alert-fatigue:
+
+| Mechanism | What AI does |
+| --- | --- |
+| **Failure classifier** | Categorizes per `qa-methodology.md` 5-Whys: `flaky-* / real-regression / infra / unknown` + confidence |
+| **Alert deduplicator** | Groups simultaneous failures by root-cause hypothesis (one alert instead of 17) |
+| **Anomaly detection** | Today's pass/fail vs 7-day baseline; flags p99 +30% before threshold breach |
+| **Hypothesis drafting** | Correlates failure timing with deploys/config/traffic → 5-Whys starter for on-call |
+| **Auto-quarantine** | After 3 flaky classifications in 24h, opens `@quarantined-flaky` Issue; un-quarantine requires evidence |
+
+What stays human: root-cause confirmation, rollback decision, P0/P1 prioritization. Plug points: `stage4a-classify.j2`, `stage4a-anomaly.j2`.
+
+### 4.8 Stage 4B — Production Observability → Test Feedback Loop
+
+**Goal:** Close the loop. 1A generates from *requirements*; 4B generates from *what production actually does* — turning real bugs and real traffic into permanent regression suites.
+
+**Why separate from 4A:** 4A monitors known health probes on a schedule. 4B mines unknown unknowns — production logs, error budget burns, traces, customer-reported bugs.
+
+**Pipeline:** AI scanner runs hourly over Datadog clusters / Sentry releases / SLO burns / Lark `@{service}` complaints → reproduces request shape from trace (PII redacted) → classifies `regression-of-known-AC / new-edge-case / infra` → opens auto-bug ticket + Draft PR with `@ai-generated @prod-discovered @from-incident-{ID}` Karate scenario.
+
+**Anti-pollution guardrail:** `@prod-discovered` tests are **quarantined for human review** before joining the main suite — they don't auto-run as blocking. The `test-master` anti-pattern rubric (§5.1) gates merge.
+
+**Critical:** this is the only stage where AI generation runs **autonomously without an upstream human trigger** — making the kill-switch (`feature_flags.stage_4b_enabled`) especially important. Per-team opt-in; explicit Phase 4 rollout.
+
+Industry validation: GitHub Copilot Cloud Agent's "auto-fix from production error" (2026-Q1 GA), Sentry AI Issue Prioritization, Datadog Watchdog. We replicate at the test-suite layer instead of the alert layer.
 
 ---
 
-## 5. test-master Skill (Daily Use)
+## 5. Quality Discipline
 
-`test-master` is an AI assistant skill for: test generation patterns, anti-pattern review checklists, quality metrics, TDD enforcement.
+### 5.1 Review Checklist
 
-| When | Invoke as | What it does |
-| --- | --- | --- |
-| Writing tests for a new module | "Generate service tests for X following our Karate patterns" | Produces `.feature` + JSON, applies anti-pattern checklist |
-| Reviewing AI-generated tests | "Review these tests against test-master quality standards" | Flags missing edge cases, weak assertions, order dependencies |
-| Onboarding a new service | "Create test strategy for X service" | Lists invariants, critical flows, health checks, contract scope |
-| Debugging flaky tests | "Analyze this flaky test" | Identifies category (timing/state/env) + recommends fix |
+We use a unified anti-pattern rubric: `test-master`'s canonical 5 (open-source, validated since 2024) + 2 newer modes from 2026 LLM-test studies. Both must be screened.
 
-**CI integration:** `test-master` rules enforced as a PR review check (`.github/workflows/test-quality-review.yml`) — blocks merge on order-dependent tests, vague assertions, implementation-detail testing.
+> **`test-master`** is an open-source [Claude Skill](https://jeffallan.github.io/claude-skills/skills/quality/test-master/) (Jeff Allan, MIT, installed at `~/.github/skills/test-master/`) — markdown reference (not a service) shipping TDD Iron Laws, anti-patterns, QA methodology, and quality-metric formulas. We load sections of it into LLM prompts at every sub-stage scoring ★★+ (Appendix A details where).
 
----
+| # | Failure mode | Source | Frequency in raw AI |
+| --- | --- | --- | --- |
+| TM1 | Testing mock behavior (`expect(mock).toHaveBeenCalled()` without verifying output) | test-master | — |
+| TM2 | Test-only methods in production (`_resetForTesting()`) | test-master | — |
+| TM3 | Mocking without understanding (over-mocking) | test-master | — |
+| TM4 | Incomplete mocks (`{success: true}` only; prod crashes on missing fields) | test-master | — |
+| TM5 | Tests as afterthought ("we'll add tests later") | test-master | — |
+| F1 | **Test describes code instead of requirement** (refactor breaks it) | 2026 LLM-test studies | ~55% |
+| F2 | **Happy-path only — no negatives or boundaries** | 2026 LLM-test studies | ~41% |
 
-## 6. AI-Generated Test Review Checklist
+**Review checklist (8 mandatory checks for merging AI tests):**
 
-| # | Check | Anti-Pattern | Correct |
+| # | Check | Anti-pattern | Correct |
 | --- | --- | --- | --- |
 | 1 | Verifies behavior outcomes | `expect(mock).toHaveBeenCalled()` | `match response.totalFare == 150000` |
-| 2 | Specific assertions | `assert response != null` | `match response.currency == 'IDR'` |
-| 3 | Independent | Test B needs Test A's data | Each test self-contained |
+| 2 | Specific assertions (no truthy-only) | `assert response != null` | `match response.currency == 'IDR'` |
+| 3 | Independent (no test-order coupling) | Test B needs Test A's data | Each test self-contained |
 | 4 | Complete mock structures | `{success: true}` | All response fields populated |
 | 5 | Tests intent, not implementation | Verify internal calls | Verify API output matches AC |
 | 6 | Negative + boundary cases | Only happy path | Invalid input, 0, max, overflow |
 | 7 | Readable names | `test1` | `"fare with invalid origin returns 400"` |
+| 8 | No test-only prod methods | `_resetForTesting()` in prod class | Use fresh test instances |
 
-**Common AI mistakes to catch:** over-mocking, implementation mirroring, happy-path only, overly broad assertions, hardcoded magic numbers.
+**Acceptance criteria for merging AI tests:** each AC has ≥1 test; ≥1 negative test; assertions verify specific values; independently runnable; tagged with requirement ID; passes the TM1-TM5 + F1-F2 screen.
 
-**Acceptance criteria for merging AI tests:** each AC has ≥1 test; ≥1 negative test; assertions verify specific values; independently runnable; tagged with requirement ID.
+### 5.2 Quality Gate
 
----
+The Quality Gate is **how we operationalize merge/deploy/alert decisions across the lifecycle**. It runs at three distinct phases — each with different rules, owners, and consequences.
 
-## 7. Quality Gate Configuration
+#### 5.2.1 When does each rule run
+
+| Phase | Trigger | What's checked | Latency budget |
+| --- | --- | --- | --- |
+| **PR phase** (per push) | GitHub PR open/update | `pr_must_link_requirement`, all `@req-{ID}` Stage 1A tests, Stage 2B Copilot regression, Stage 1B contract verification, anti-pattern lint, prompt-regression similarity | <15 min (Karate unit/service); CI must stay fast for dev velocity |
+| **Deploy phase** (pre-prod) | merge to main / release branch | All blocking tags: `@e2e`, `@blocking`, Stage 3A QA-converted regression, security scan, performance SLA, mutation score (Phase 2+) | <30 min |
+| **Health-runner phase** (post-deploy) | cron `*/15 * * * *` | `@health` canaries against prod + staging; AI failure classifier + dedup + anomaly detection (Stage 4A) | non-blocking; alert-only |
+
+Stage 4B runs continuously on prod telemetry (hourly) and produces *quarantined* `@prod-discovered` PRs — these enter the **PR phase** of the next cycle once a human approves them out of quarantine.
+
+#### 5.2.2 Who configures what
+
+| Setting | Owner | Where it lives |
+| --- | --- | --- |
+| Coverage / mutation thresholds | **QA lead** | `team-config.yaml` `quality_gate:` block |
+| Acceptance Gate enforcement (warn vs block) | **QA lead** | `team-config.yaml` `quality_gate.e2e_blocking` |
+| Per-team kill-switch + LLM cost cap | **Eng leader** | `team-config.yaml` `feature_flags:` block (registry PR) |
+| Generate-and-Filter parameters (n candidates, filter passes) | **Platform team** | Test Gen Service global config; per-team overrides via `ai_test_quality:` |
+| `pr_must_link_requirement` enforcement | **Tech lead** | repo's CI workflow |
+| `@no-requirement` opt-out criteria | **Eng leader** | org policy doc |
+| Prompt regression goldens | **Platform team** | Test Gen Service `prompts/eval/` |
+| Mutation score target per service | **Tech lead + QA** | `team-config.yaml` `mutation_score_target` |
+
+Pattern: **Eng leader sets policy and budgets; QA sets quality thresholds; Tech lead sets repo-local enforcement; Platform team owns shared infra.**
+
+#### 5.2.3 What it blocks on failure
+
+| Failure | Blocks | Recovery |
+| --- | --- | --- |
+| `pr_must_link_requirement` violated | Merge | Add `@req-{ID}` or `no-requirement` label |
+| Stage 1A acceptance test fails | Merge (Phase 2+); warn-only Phase 1 | Fix code or update AC + regenerate |
+| Stage 1B contract verification fails | Merge | Negotiate cross-team; bump contract version |
+| `@e2e @blocking` fails | Deploy to prod | Block prod deploy; re-run after fix |
+| Stage 4A canary fails (real-regression class) | Auto page on-call + Lark alert | Rollback decision is human |
+| Mutation score below target (Phase 2+) | Warn-only Phase 2; block Phase 3 | Add scenarios that kill surviving mutants |
+| Prompt regression similarity <0.85 | Prompt PR merge | Refactor prompt or update goldens |
+| LLM cost cap breached | All AI generation pauses for that team | Eng leader raises budget or lowers cadence |
+
+#### 5.2.4 Config reference (`team-config.yaml` snippet)
 
 ```yaml
 quality_gate:
-  must_pass:                            # ALL required — any failure blocks deploy
-    - zero_critical_defects: true
-    - coverage_threshold: 80%
-    - all_p0_p1_tests_passing: true
-    - performance_sla_met: true         # p99 < threshold
-    - security_scan_clean: true
-    - acceptance_tests_pass: true       # All Stage 1A requirement tests
-    - e2e_tests_pass: true              # All @e2e @blocking tests
-    - pr_must_link_requirement: true    # Per §1A.3; OR labeled `no-requirement`
+  must_pass:                            # blocks at the relevant phase
+    pr_must_link_requirement: true      # PR phase
+    coverage_threshold: 80%
+    acceptance_tests_pass: true         # Stage 1A
+    contract_tests_pass: true           # Stage 1B
+    e2e_blocking: true                  # Deploy phase
+    performance_sla_met: true
+    security_scan_clean: true
+  should_pass:                          # warn-only
+    qa_regression_tests: true           # Stage 3A
+    mutation_score_target: 0.70         # Phase 2+ → must_pass at Phase 3
 
-  should_pass:                          # warning, not blocking
-    - qa_regression_tests: true
-    - frequent_path_tests: true
-
-  feature_flags:                        # per-team kill-switches
+  feature_flags:                        # Eng leader
     ai_test_gen_enabled: true
-    ai_test_gen_block_merge_on_failure: false  # Phase 1 = warn-only
+    ai_test_gen_block_merge_on_failure: false   # warn-only Phase 1
     ai_test_gen_max_llm_cost_per_day_usd: 50
+    stages_enabled: [1a, 2b]            # incremental adoption
+    stage_4b_enabled: false             # opt-in Phase 4 only
+
+  ai_test_quality:                      # Platform-team default; teams may override
+    candidates_per_generation: 5
+    filter_pass_3_required: true
+    prompt_regression_min_similarity: 0.85
 
   actions:
     on_pass: [deploy_to_production, update_meegle_status, notify_stakeholders]
     on_fail: [block_deployment, create_bug_tickets, classify_failure]
 ```
 
+Per-team config is registered via a single PR to the platform-team registry — see §7.4 onboarding flow.
+
+#### 5.2.5 Differential thresholds for `@ai-generated` files
+
+Statistical reality from Veracode + CodeRabbit 2026: AI code carries higher defect density than human code, so it must clear a higher bar — not as punishment, but as risk-calibration.
+
+| Threshold | Human-written | `@ai-generated` |
+| --- | --- | --- |
+| Line coverage | ≥ 80% | ≥ 90% |
+| Mutation score (PIT) | ≥ 50% | ≥ 65% |
+| Cyclomatic complexity | ≤ 15 | ≤ 10 |
+
+CI detects AI files via the `@ai-generated` Karate tag (test files) and PR commit author = `copilot[bot]` or `coauthor: AI` (production files). Pattern from the QASkills 2026 Playbook §"Integrating AI Code Detection".
+
 ---
 
-## 8. Success Metrics
+## 6. Execution Plan
+
+### 6.1 Phases
+
+```
+Phase 1: POC (1 team, 1 month)
+├── Wire Lark Task → Test Gen → GitHub PR pipeline (no Meegle dependency)
+├── Set up Copilot Agent (Stage 2B) for auto-regression
+├── Establish Acceptance Gate scaffolding in CI (warn-only)
+├── Pilot 3 requirements end-to-end
+└── Measure AI test rejection rate
+
+Phase 2: Hardening (2 months)
+├── Optimize prompts from POC feedback (prompt-regression goldens)
+├── Build test coverage dashboard (req → test visibility)
+├── Deploy Health Runner (Stage 4A) + AI failure classifier
+├── Begin QA regression case conversion (Stage 3A)
+└── Introduce PIT mutation testing on AI tests
+
+Phase 3: Scale (2-3 months)
+├── Onboard 3-5 additional teams
+├── Contract testing rollout (Stage 1B)
+├── Internal platform: shared Test Gen Service (HA)
+├── Switch Lark Task → Meegle as primary trigger
+└── Make E2E + QA regression blocking
+
+Phase 4: Intelligence (ongoing)
+├── Stage 4B (prod observability → test) opt-in rollout
+├── Test impact analysis for CI speed
+├── Self-healing E2E (Stage 3B AI healing)
+└── Evaluate specialized model training
+```
+
+### 6.2 Decision Points & Asks
+
+Concrete decisions we need so Phase 1 can start:
+
+| # | Decision | Recommendation | Owner |
+| --- | --- | --- | --- |
+| D1 | Pilot team scope | flight-pricing only, 3 real requirements | Eng leader |
+| D2 | Trigger source | Lark Task for POC; Meegle webhook in Phase 2 | Eng leader + IT |
+| D3 | LLM gateway | Request prod gateway with $50/day budget for Phase 2 | Eng leader + Platform |
+| D4 | Stage 2B parallel rollout | Start now on existing Copilot license — fastest time-to-value | Eng leader |
+| D5 | QA participation | Dedicated QA per pilot team (owns AC quality + rejection rate) | QA lead |
+| D6 | Acceptance Gate enforcement | Warn-only Phase 1 → blocking Phase 2 once rejection <15% | Eng leader |
+| D7 | Tests-as-RED tactic | `@ignoreAtPRTest` until impl + `@assumed-spec` resolution before merge | QA lead |
+| D8 | Vendor benchmark | Defer to Phase 3 | Eng leader |
+| D9 | Generate-and-Filter rollout | Phase 1 from day one — adds ~$0.20/req, prevents 75%+ bad merges | Eng leader |
+| D10 | Mutation testing (PIT) intro | Phase 2 for AI tests only; Phase 3 org-wide | QA lead |
+| D11 | Diffblue Cover trial | Phase 3 single-team trial on legacy modules (Stage 3A) | Eng leader |
+
+**Things we explicitly need leader commit:**
+
+- ☐ 2 engineering weeks for Phase 1 implementation
+- ☐ 1 QA representative per pilot team
+- ☐ IT support for Meegle webhook + signing key (Phase 2 prerequisite)
+- ☐ LLM budget approval ($50/day cap, ~$1500/month per pilot team)
+- ☐ Org-wide stance on `@no-requirement` PRs
+
+**Things we want leader's read on:**
+
+- 🔍 Org-wide rollout sequencing (pricing → booking → payment, or worst-defect-rate first?)
+- 🔍 Shared Test Gen Service (Phase 3) vs per-team copies
+- 🔍 Vendor benchmark budget — quantify ROI tradeoff vs testRigor/Mabl on a single requirement?
+
+KPIs to watch — see Appendix B.
+
+---
+
+## 7. Deployment & Operating Model
+
+A frequent question: *"Is this a service we deploy once, or does every team clone-and-run?"* The answer is **a centralized control plane with a per-repo data plane.**
+
+### 7.1 Component Ownership
+
+| Component | Lives where | Owned by |
+| --- | --- | --- |
+| Test Gen Service (FastAPI), prompts, regression goldens, `test-master` snippets mirror, LLM gateway credentials, filter pipeline, Lark/Meegle/GitHub adapters, classifier prompts (4A/4B) | Single internal deployment (k8s / Cloud Run) | Platform team |
+| Per-team `feature_flags` + `quality_gate` config | Lark Base / config DB; team self-edit via registry PR | Platform team enforces; team self-services |
+| `domain-context.yaml` (invariants, conventions), `copilot-instructions.md` | Each target repo | Each service team |
+| Karate `.feature` tests + JSON fixtures (post-merge) | Each target repo (`service-test/.../ai-generated/...`) | Each service team |
+| Karate runtime + PIT mutation testing + Health Runner cron | Each target repo's CI (GitHub Actions) | Each service team |
+
+**Summary:** the Test Gen Service is **the only thing centrally deployed**. Every team's repo gets *2 small files* + *1 GitHub Actions workflow* (health-runner). No team runs their own server. No team manages LLM credentials.
+
+### 7.2 Architecture
+
+```
+┌─────────────────────────────────────────────────────────────────────────┐
+│ TRIGGER LAYER (org-level)                                                │
+│  Meegle webhook │ Lark Task event │ GitHub PR webhook (2B) │             │
+│                                     Datadog/Sentry alerts (4B)           │
+└─────────────────────────────┬───────────────────────────────────────────┘
+                                ▼
+┌─────────────────────────────────────────────────────────────────────────┐
+│ TEST GEN SERVICE  (centrally deployed; HA in Phase 3)                    │
+│  ┌──────────────┐  ┌────────────────────────────┐  ┌──────────────────┐ │
+│  │ Webhook      │─▶│ Prompt builder              │─▶│ Generate-and-    │ │
+│  │ adapters     │  │  • loads stage-X.j2         │  │ Filter pipeline  │ │
+│  │ (HMAC)       │  │  • loads test-master refs   │  │ (§1A.6)          │ │
+│  └──────────────┘  │  • fetches per-repo         │  └────────┬─────────┘ │
+│  ┌──────────────┐  │    domain-context.yaml      │           │           │
+│  │ Feature-flag │─▶│  • per-team feature flags   │  ┌────────▼─────────┐ │
+│  │ store        │  └────────────────────────────┘  │ LLM gateway      │ │
+│  └──────────────┘                                    │ (gpt/gemini/    │ │
+│                                                       │ claude)          │ │
+│                                                       └────────┬─────────┘ │
+│                                          ┌────────────────────▼─────────┐ │
+│                                          │ GitHub Issue/PR opener +     │ │
+│                                          │ Lark task patcher            │ │
+│                                          └──────────────────────────────┘ │
+└─────────────────────────────────────────────────────────────────────────┘
+                                ▼
+┌─────────────────────────────────────────────────────────────────────────┐
+│ TARGET REPO LAYER (per-team, e.g. traveloka/fpr-fprtckt)                 │
+│  • domain-context.yaml      ◀── read by Test Gen Service                 │
+│  • copilot-instructions.md  ◀── read by Copilot Coding Agent             │
+│  • service-test/.../ai-generated/req-{ID}/*.feature  ◀── committed       │
+│  • .github/workflows/health-runner.yml   (Stage 4A, team-owned)          │
+│  • build.gradle: PIT mutation testing    (Phase 2+)                      │
+└─────────────────────────────────────────────────────────────────────────┘
+```
+
+### 7.3 Three-Phase Deployment Progression
+
+| Phase | Form factor | Trigger | Onboarding | Target users |
+| --- | --- | --- | --- | --- |
+| **Phase 1 — POC** | Local script (`tools/test_gen/poc.py`) | Manual; Lark Task polled via MCP | Personal credentials in env | Designer + 1 pilot team |
+| **Phase 2 — Internal Service** | FastAPI on internal k8s, single replica | Lark event subscription + Meegle webhook (HMAC) | PR-based: each team adds the 3 files + opens registry PR | 3-5 pilot teams |
+| **Phase 3 — Self-Serve Platform** | Multi-replica HA + dashboard + observability | All sources (Meegle/Lark/GitHub/prod telemetry) | Web onboarding flow; team can self-toggle stages | Org-wide |
+
+### 7.4 Onboarding (Phase 2 model — the realistic ask)
+
+Each new team ships **one PR** to their own repo (3 files) plus **one PR** to the platform-team registry:
+
+| File | Where | Purpose |
+| --- | --- | --- |
+| `domain-context.yaml` | Team repo root | 10-30 lines: service name, key concepts, invariants, Karate path conventions |
+| `copilot-instructions.md` | Team repo root | Tag conventions + the 7-mode anti-pattern rubric (copy from template) |
+| `.github/workflows/health-runner.yml` | Team repo `.github/workflows/` | Cron canary against prod (copy from template) |
+| `team-config.yaml` entry | Platform-team registry PR | `quality_gate` thresholds + `feature_flags` (see §5.2.4) |
+
+Templates live in the [POC repo](https://github.com/panlina-cmd/ai-test-gen-poc). After registry PR merges, Test Gen Service auto-discovers the team. **Estimated total onboarding: <4 hours.**
+
+### 7.5 Runtime Ownership
+
+| Concern | Owner | SLA |
+| --- | --- | --- |
+| Test Gen Service uptime | Platform team on-call | 99.5% (degrades read-only on LLM outage) |
+| LLM gateway availability | Platform + provider relationship; auto-failover Phase 3 | depends on provider |
+| Per-team `domain-context.yaml` accuracy | Service team | best-effort; quarterly review |
+| AI-generated tests in `main` | Service team after merge (like any code) | n/a |
+| Mutation score per service | QA + service team | reviewed monthly |
+| Prompt regression suite | Platform team | block on threshold breach |
+| Acceptance rate dashboard | QA lead + Platform team | monthly |
+| Stage 4B auto-tickets | Platform team triages first; service team owns the bug | next-sprint |
+
+### 7.6 Failure Modes & Blast-Radius Isolation
+
+| Failure | Blast | Containment |
+| --- | --- | --- |
+| LLM gateway outage | All AI generation pauses | Service falls back to "skipped"; humans write tests until restored |
+| One team's prompt regresses | That team only | `feature_flags.stages_enabled` per-team override |
+| Bad prompt PR merged | Next gen cycle for all | Prompt regression gate; rollback via revert PR |
+| Mutation gate too strict | That team's CI only | Per-team `mutation_score_target` override |
+| Stage 4B auto-bug spam | Lark notifications | Per-team `stage_4b_enabled` kill-switch + global rate-limit |
+
+---
+
+## 8. POC Status (live snapshot)
+
+Last validated against a real run on **2026-05-07**.
+
+| Artifact | Location |
+| --- | --- |
+| POC repo (poller, prompt template, domain context) | https://github.com/panlina-cmd/ai-test-gen-poc |
+| Lark task input | [`t291051 [Campaign Support] Search Form Condition Type or Route N sign`](https://applink.larksuite.com/client/todo/detail?guid=b08d81ca-1a06-4eb0-af52-ab620a925648&suite_entity_num=t291051) |
+| Generated tests | `traveloka/fpr-fprtckt` branch `ai-tests/req-t291051`, path `service-test/src/test/java/fprtckt/campaignRulesService/ai-generated/req-t291051/` |
+| Draft PR | https://github.com/traveloka/fpr-fprtckt/pull/1573 |
+
+**What the POC validated (Stage 1A only):**
+
+- ✅ Lark Task → AC extraction works on **unstructured prose** — 7 testable ACs from free-form PRD discussion
+- ✅ Karate `.feature` + JSON fixtures generated, conforming to fprtckt's existing convention
+- ✅ Bi-directional Lark ↔ PR linkage (task description ↔ PR body)
+- ✅ `@assumed-spec` flow: AI flags placeholder API contract for human PRD reconciliation
+- ✅ `@ignoreAtPRTest` prevents tests-before-code from breaking PR CI while `@assumed-spec` is unresolved
+- ✅ Worktree-based isolation: AI Tests branch created without disturbing dev's working changes
+
+**What still needs validation:** real LLM call end-to-end (gateway wired, sandbox-blocked); AC change workflow (§1A.4); bi-directional Meegle traceability (Phase 2); all other stages (1B, 2A, 2B, 3A, 3B, 4A, 4B).
+
+**Recommended next slice:** Stage 2B — leverages existing Copilot license, no LLM gateway dependency.
+
+---
+
+# Appendix
+
+> Reference material relocated from main body. Cross-referenced from §4-§7 as needed.
+
+## A. AI Coverage Matrix
+
+The full per-sub-stage AI mechanism + automation target — referenced from §4 preamble and §3.3.
+
+| Stage | AI role | Concrete AI mechanism | Human role | Automation target |
+| --- | --- | --- | --- | --- |
+| **1A** Req-driven gen | ★★★★ Generator | LLM extracts AC → Karate scenarios; Generate-and-Filter pipeline (§1A.6) | AC review, `@assumed-spec` reconciliation | 95% |
+| **1B** Contract | ★★ Detector + drafter | LLM mines PR diff → flags API surface changes → drafts Pact/SCC; classifies breaking-change risk | Approve published contract; cross-team negotiation | 70% |
+| **2A** Property | ★★ Translator | LLM converts `domain-context.yaml` invariants → jqwik `@Property` Java; mines existing tests for implicit invariants | Approve invariant set | 80% |
+| **2B** Copilot regression | ★★★★ Generator | Copilot reads PR diff + existing patterns → generates Karate tests | Review generated tests | 90% |
+| **3A** QA conversion | ★★★★ Converter | Bulk-convert QA spreadsheets/Confluence → Karate; classifies convertible/needs-rewrite/obsolete | Approve coverage of original intent | 85% |
+| **3B** E2E stitching | ★★★ Composer + healer | Walks `@e2e` scenarios, builds journey graph; auto-heals locators on schema drift; flakiness classifier | Approve journey design | 80% |
+| **4A** Health Runner | ★★★ Classifier + prioritizer | Cron canaries; LLM classifies failures (flaky/infra/regression/business); dedups alerts; anomaly detection | Investigate routed alerts | 90% |
+| **4B** Prod observability | ★★★ Feedback closer | Scans prod logs/traces/error budgets → drafts repro test → opens auto-bug; loops back to 1A | Triage auto-tickets | 85% |
+
+**`test-master` per-stage loading** (referenced from §5.1):
+
+| Sub-stage | test-master sections loaded | What it influences |
+| --- | --- | --- |
+| 1A gen | `tdd-iron-laws` + `testing-anti-patterns` + Quick-Start | Generated `.feature` style + assertion specificity |
+| 1A.6 filter pass 2 | `testing-anti-patterns.md` Detection Checklist | Drops tautological / mock-pattern candidates (LLM-as-judge) |
+| 1B contracts | `references/integration-testing.md` | Contract field expectations + breaking-change risk |
+| 2A property | `references/qa-methodology.md` (pairwise + risk-based) | jqwik distributions + edge-case lists |
+| 2B Copilot | All 5 anti-patterns + TDD Iron Laws | Repo `copilot-instructions.md` for Copilot |
+| 3A QA conversion | `references/qa-methodology.md` + `references/e2e-testing.md` | Risk-based prioritization + 5-Whys for needs-rewrite |
+| 3B E2E stitching | `references/e2e-testing.md` + `references/automation-frameworks.md` | Journey design + flakiness heuristics |
+| 4A failure classifier | `references/qa-methodology.md` 5-Whys + defect template | Failure categorization + hypothesis drafting |
+| 4B incident-to-test | `references/qa-methodology.md` defect report + anti-patterns | Reproduction + auto-bug-ticket structure |
+| §5.1 review checklist | `testing-anti-patterns.md` Detection Checklist | TM1-TM5 + complete-mocks + TDD checks |
+| §5.2 quality gate | Production Release Gate template | Our gate structure |
+| §B KPIs | DRE / Leakage / Effectiveness / ROI formulas | Formulas verbatim |
+
+**What `test-master` is *not*** (anti-overclaim): not a runtime service or autonomous classifier (it's markdown loaded into LLM prompts); not Karate/Java specific (examples are Jest/Pytest/Playwright — we map to Karate via prompt templates); does not cover mutation testing or Meegle/Lark integration (those are our extensions).
+
+**What is deliberately *not* AI:**
+
+| Decision | Owner | Why not AI |
+| --- | --- | --- |
+| Defining business invariants | Service team / QA | Wrong-invariant cost is too high; humans own source-of-truth |
+| Approving merge | Reviewer (human) | Mandatory in TRiSM; AI proposes, human disposes |
+| Setting quality thresholds | QA lead | Policy decision, not generation |
+| Triaging real prod bugs | On-call | Decision authority must be human |
+
+**Framework ambition:** automate generation and analysis; keep judgment human.
+
+---
+
+## B. Success Metrics & Formulas
+
+Referenced from §6.
+
+### B.1 Outcome KPIs (what business cares about)
 
 | Metric | Current | Phase 1 | Phase 3 |
 | --- | --- | --- | --- |
@@ -541,223 +899,132 @@ quality_gate:
 | Release frequency | Weekly | Weekly | Daily |
 | Test maintenance cost | High | -20% | -50% |
 
-**Quality formulas:**
+### B.2 AI-Specific Quality KPIs (the *generator's* health, watched weekly)
+
+| KPI | Definition | Industry benchmark | Our target | Phase |
+| --- | --- | --- | --- | --- |
+| **Acceptance rate** | merged_ai_tests / generated_ai_tests | Meta TestGen-LLM **73%**; mature 80-90% | ≥70% | Phase 1 |
+| **AI test rejection rate** | (changed + deleted) / generated | best-in-class 8-10% | ≤15% | Phase 1 |
+| **Mutation score** (post-impl) | killed/total via PIT on `@ai-generated` | senior humans 78%; AI alone 58-62%; AI+human 74% | ≥70% | Phase 2 |
+| **Filter pass-through rate** | survivors / candidates | Meta MGLT ~25% | 20-40% | Phase 2 |
+| **Prompt-regression similarity** | cosine vs golden | n/a | ≥0.85 | Phase 1 |
+| **Tautological-assertion ratio** | tautological / total (per §5.1) | n/a | ≤5% | Phase 1 |
+
+### B.3 Formulas (verbatim from `test-master/references/qa-methodology.md`)
 
 ```
 DRE (Defect Removal Efficiency)  = defects_in_test / (defects_in_test + defects_in_prod)   target >95%
 Leakage                          = defects_in_prod / total_defects                          target <5%
 Test Effectiveness               = defects_caught_by_automation / total_defects             target >90%
 Automation ROI                   = (time_saved - maintenance - build_cost) / build_cost
+AC test coverage                 = ACs_with_≥1_test / total_ACs                             sample-validated quarterly
 ```
 
-`AC test coverage = ACs_with_≥1_test / total_ACs`. Sample-validated quarterly to prevent LLM gaming.
-
-**Also track:** AI test rejection rate (% changed/deleted on review) — direct signal of prompt quality.
+**Why mutation score over coverage** — 2026 IEEE study: 98% line coverage can still miss 25% of injected bugs. Coverage rewards quantity; mutation rewards meaningfulness.
 
 ---
 
-## 9. Industry Landscape & Competitive Analysis
+## C. Industry Landscape & Benchmarks
 
-### 9.1 Recent Enterprise Case Studies (2026)
+> Enterprise case studies have been promoted to **§2 Industry Validation** in the main body. The remaining sections cover academic SOTA, tool comparison, and market context.
 
-| Company / Sector | Tool / Approach | Results | Source |
+### C.1 Academic State of the Art (2026)
+
+- **APITestGenie** (arXiv 2026): generates valid API tests from natural-language requirements + OpenAPI at **89% success** on real-world APIs.
+- **Multi-Step Generation for System-Level Requirements** (ACL 2025 industry): iterative agentic LLM pipelines yield **30-40% effort reduction**; few-shot adds another **+30%** quality.
+- **Spec-to-Eval discipline** (Tianpan, 2026-04): convert English requirements into *falsifiable criteria* before writing tests. Our `[ACn]` extraction + `@assumed-spec` enforce this.
+
+### C.2 Tool Comparison — Where We Sit
+
+| Tool | Layer | Hard numbers | Where it fits us |
 | --- | --- | --- | --- |
-| **Trusted Shops** (e-commerce) | BrowserStack AI Test Mgmt | -90% test creation effort, +30% release velocity, +40% defect traceability | BrowserStack case study |
-| **Insurance enterprise** | CoTester (req-driven) | -80% test creation time; full audit traceability | testgrid.io |
-| **B2B SaaS** | Multi-agent (Claude + Playwright) | Test creation 5d→1.5d; **regression 3w→4h (-98%)**; -65% prod bugs | aisoftwaredev.io |
-| **Clearpoint Strategy** | Checksum + AI E2E | 250+ E2E tests in one month; **$500K/yr saved**; 6 critical bugs/week caught | checksum.ai |
-| **AI test maintenance (4 agents, 400 cases)** | Multi-agent loop with human approval | Maintenance 10h/wk → 1h/wk; -30% errors | qatestlab.com |
-| Netflix | AI testing as MLOps | Coverage 45→85%, cycle -60% | (industry standard) |
-| Uber DragonCrawl | 110M-param specialized model | 99%+ stability, maintenance -40% | Uber blog |
-| Spotify | AI journey analysis + auto-heal | Coverage 45→85% | Spotify blog |
+| **Diffblue Cover** | Java unit test | 81% avg coverage; 100% compile rate; 20× productivity vs general AI | ⚠ Best-in-class for unit-test layer (orthogonal to 1A); Phase 3 trial for Stage 3A legacy modules |
+| **GitHub Copilot Coding Agent** | Code-driven (PR diff) | 5-29% line cov; 60-89% mutation | ✅ Stage 2B — already paid for |
+| **Claude Code** (CLI) | Code-driven | 7-17% cov; 60-89% mutation | ⚠ Ad-hoc dev use only |
+| **Qodo Gen** | Java unit | 4.9× lower cov than Diffblue; 12-42% don't compile | ❌ Not competitive |
+| **testRigor / Mabl / Functionize** | UI / NL spec | Plain-language tests | ❌ Wrong layer; vendor cloud lock-in |
+| **Spring Cloud Contract** | Contract | Native Java, no broker | ✅ Stage 1B |
+| **Promptfoo / LangSmith** | Prompt eval | Standard for prompt regression | ✅ §1A.6 prompt regression |
+| **PIT (pitest.org)** | Mutation testing | Java native | ✅ §1A.6 mutation-guided |
+| **Custom (our Stage 1A)** | Acceptance from req | Tests in our repo, our CI; LLM-agnostic | ✅ Backbone — **no commercial product fills this layer for Karate** |
 
-**Pattern across all of them:** human review remains in the loop. Best-in-class systems run an **8-10% AI test rejection rate** with mandatory approval on every change — that's our target SLO too.
+**Honest read on Diffblue.** Strongest commercial Java AI test gen vendor (81% cov, 100% compile). But targets *unit tests* generated *from existing code*. We solve the inverse: *acceptance tests* generated *before code* from requirements. Two layers complement; neither replaces the other.
 
-### 9.2 Academic State of the Art (2026)
+### C.3 Market Context
 
-- **APITestGenie** (arXiv 2026): generates valid API test scripts from natural-language requirements + OpenAPI spec at **89% success rate** on real-world APIs. Validates the requirement-driven approach we adopt for Stage 1A.
-- **Multi-Step Generation for System-Level Requirements** (ACL 2025 industry track): iterative, agentic LLM pipelines yield **30-40% reduction in test development effort** for system-level requirements. Few-shot with similar examples adds another **+30%** quality boost. Our `domain-context.yaml` + prompt template plays this role.
-- **Spec-to-Eval discipline** (Tianpan blog, 2026-04): the new consensus is to convert English requirements into *falsifiable criteria* before writing tests, otherwise reviewers evaluate "in their heads" with recency bias. Our `[ACn]` extraction step + `@assumed-spec` tag enforce this.
-
-### 9.3 Tool Comparison — Where We Sit
-
-| Tool / Approach | Strength | Weakness | Where it fits us |
-| --- | --- | --- | --- |
-| **testRigor** | Plain-language tests for non-technical users | Vendor lock-in; tests live in their cloud, not your repo | ❌ Doesn't fit our "tests in our git" requirement |
-| **Mabl** | DevOps-native, auto-healing, CI/CD integrations | UI-focused; weaker on backend/Karate | ⚠ Could supplement frontend; not for service tests |
-| **Functionize** | Enterprise web/mobile, data-driven | Legacy stack, mostly UI | ❌ Wrong layer for us |
-| **Applitools** | Best-in-class visual AI | Visual-only | ⚠ Useful at frontend, separate decision |
-| **GitHub Copilot Coding Agent** | Native to our existing GitHub Enterprise; we already pay for it | Code-driven only (Stage 2B), not requirement-driven | ✅ Use directly for Stage 2B |
-| **Spring Cloud Contract** | Native Java, no broker | Java-only | ✅ Use for Stage 1B contract testing |
-| **Custom (our framework)** | Tests in our repo, our CI, our infra; freely composable across stages 1A/2B; no vendor budget | Engineering investment; needs prompt iteration | ✅ Stage 1A backbone |
-
-**Why custom over vendor for Stage 1A** — three reasons that matter to Traveloka specifically:
-
-1. **Tests are an asset of the company, not a SaaS.** Karate `.feature` files in `traveloka/fpr-*` repos are git-tracked, code-reviewed, refactorable. Vendor cloud tests aren't.
-2. **Tight integration with Meegle + Lark.** Our requirement source and our team-collaboration surface are bespoke; gluing a vendor tool to both is more work than building the adapter.
-3. **LLM choice freedom.** We can swap gpt-4o → gemini-2.5-flash → claude → internal model on a YAML flip; vendors lock you to theirs (often older, cheaper models).
-
-### 9.4 Market Context & Gartner
-
-- AI-enabled testing market: **$57.5B (2024) → $652.9B (2034), 27.5% CAGR**. The decision is no longer "if" but "when".
-- 2026 Gartner key capabilities: agentic testing, self-healing, explainability, TRiSM (trust/risk/security/management), elastic scalability. Our framework explicitly addresses each (agentic = Stage 1A.1 unified pathway; explainability = `@ai-generated` tag + PR body provenance; TRiSM = `@assumed-spec` tag + kill-switch + LLM cost cap).
-- **40% of testers globally already use AI tools** for test case generation (avoautomation.com, 2026). Adoption is now table stakes; the question is *quality of integration*.
+- AI-enabled testing market: **$57.5B (2024) → $652.9B (2034), 27.5% CAGR**.
+- 2026 Gartner key capabilities: agentic, self-healing, explainability, TRiSM, elastic scalability — our framework addresses each (agentic = §1A.1 unified pathway; explainability = `@ai-generated` + PR provenance; TRiSM = `@assumed-spec` + kill-switch + LLM cost cap).
+- **40% of testers globally already use AI tools** for test gen (avoautomation.com, 2026). Adoption is table stakes; the question is *quality of integration*.
 
 ---
 
-## 10. Honest Assessment
+## D. Honest Assessment
 
-| ✅ Evidence-supported | ⚠ Conditionally effective | ❌ Hype |
+| ✅ Evidence-supported (with hard numbers) | ⚠ Conditionally effective | ❌ Hype |
 | --- | --- | --- |
-| AI generates tests (60-80% quality, needs review) | Autonomous Agentic Testing (needs human goals) | AI replaces QA |
-| Self-healing locators | NL → perfect tests (needs structured AC) | Zero-maintenance tests |
-| Test impact analysis speeds CI | Property-based (depends on invariant quality) | AI finds all edge cases |
-| Health checks catch degradation | Contract testing (needs org cooperation) | One tool solves all |
+| AI generates Java tests with **73% acceptance** (Meta 2024) when generate-and-filter applied | Autonomous Agentic Testing (needs human goals) | AI replaces QA |
+| Mutation-guided iteration lifts mutation 62%→74% | NL → perfect tests on first shot (needs structured AC + filter) | Zero-maintenance tests |
+| Self-healing locators (UI; mature) | Property-based (depends on invariant quality) | AI finds all edge cases |
+| Test impact analysis speeds CI 30-40% | Contract testing (needs cross-team cooperation) | One tool solves all |
+| Health checks catch degradation | Diffblue 81% Java unit (commercial-grade) | LLM beats senior humans on mutation (still 58-62% vs 78%) |
 
-AI-generated negative tests are often just inversions of happy paths — quality is uneven, requires human review.
+**Failure-mode prevalence in raw AI output (2026 IEEE + industry studies):**
 
----
+- 55% describe code rather than requirements (F1 — fragile to refactor)
+- 41% cover only happy paths (F2)
+- 34% mock behavior instead of asserting outcomes (F3)
+- AI tests pass compilers 92% but only catch 58-62% of injected mutations (F4 — vs 78% human baseline)
+- **45% of AI-generated code introduces OWASP Top 10 vulnerabilities** (Veracode 2026; Java >70%)
+- **1.7× more issues per PR** vs human-written (CodeRabbit 2026 — 10.83 vs 6.45 issues/PR)
+- **AI-generated tests rarely test what they cover** — high coverage with low mutation score is the norm; mutation testing is the only reliable test-quality signal
 
-## 11. Execution Plan
-
-```
-Phase 1: POC (1 team, 1 month)
-├── Wire Lark Task → Test Gen → GitHub PR pipeline (no Meegle dependency)
-├── Set up Copilot Agent (Stage 2B) for auto-regression
-├── Establish Acceptance Gate scaffolding in CI/CD
-├── Pilot 3 requirements end-to-end
-└── Measure AI test rejection rate
-
-Phase 2: Hardening (2 months)
-├── Optimize prompts from POC feedback
-├── Build test coverage dashboard (req → test visibility)
-├── QA participation standardized in AC definition
-├── Deploy Health Runner (Stage 4A)
-└── Begin QA regression case conversion (Stage 3A)
-
-Phase 3: Scale (2-3 months)
-├── Onboard 3-5 additional teams
-├── Contract testing rollout (Stage 1B, cross-team)
-├── Internal platform: shared Test Gen Service
-├── Switch Lark Task → Meegle as primary trigger
-└── Make E2E + QA regression blocking
-
-Phase 4: Intelligence (ongoing)
-├── Evaluate specialized model training
-├── Test impact analysis for CI speed
-├── AI failure auto-triage
-└── Model-Based Testing for complex flows
-```
-
-### 11.5 Decision Points & Asks (for leader review)
-
-Concrete decisions we need so Phase 1 can start:
-
-| # | Decision | Options | Recommendation | Owner |
-| --- | --- | --- | --- | --- |
-| D1 | Pilot team scope | (a) flight-pricing only (b) +1 adjacent team | (a) flight-pricing only for the first month, pick 3 real requirements | Eng leader |
-| D2 | Trigger source | (a) Lark Task only (b) Meegle webhook (c) both | (a) Lark Task for POC; (b) added once IT enables webhook | Eng leader + IT |
-| D3 | LLM gateway | (a) stg-only via `genai.stg.tvlk-data.com` (b) request prod gateway with $50/day budget | (b) ahead of Phase 2 | Eng leader + Platform |
-| D4 | Stage 2B parallel rollout | (a) wait for 1A to mature (b) start now on existing Copilot license | (b) — fastest time-to-value, complementary not conflicting | Eng leader |
-| D5 | QA participation model | (a) one QA shared across pilot (b) dedicated QA per pilot team | (b) dedicated QA — they own AC quality and review rejection rate | QA lead |
-| D6 | Acceptance Gate enforcement | (a) warn-only (Phase 1) (b) blocking (Phase 2) | (a) Phase 1 to build trust; flip to (b) at end of Phase 2 once rejection rate stabilizes <15% | Eng leader |
-| D7 | Tests as TDD-style RED at start | (a) `@ignoreAtPRTest` until impl lands (b) require @assumed-spec resolution before merge | Both — `@ignoreAtPRTest` keeps CI green; reviewer must resolve `@assumed-spec` before removing the ignore tag | QA lead |
-| D8 | Vendor tools for non-Stage-1A layers | Buy (Applitools / Mabl) vs custom | Defer; revisit at Phase 3 once Stage 1A/2B baseline exists | Eng leader |
-
-**Things we explicitly need leader to commit:**
-
-- ☐ **2 engineering weeks** for Phase 1 implementation (Lark adapter polish, prompt iteration, CI workflow for `pr_must_link_requirement`)
-- ☐ **1 QA representative** per pilot team for AC review + rejection-rate measurement
-- ☐ **IT support** for Meegle webhook setup + signing key (Phase 2 prerequisite)
-- ☐ **LLM budget approval** ($50/day cap, ~$1500/month for 1 team — see D3)
-- ☐ **Cross-org stance on `@no-requirement` PRs** — current convention is opt-out via label; needs leader sign-off
-
-**Things we want leader's read-out on:**
-
-- 🔍 Org-wide rollout sequencing — which team after pilot? Pricing → Booking → Payment? Or the team with highest defect rate?
-- 🔍 Whether to invest in a *shared* Test Gen Service (Phase 3) vs let each team copy the pattern (current POC model)
-- 🔍 Vendor evaluation budget — should we benchmark our custom approach against testRigor/Mabl on a single requirement to quantify the ROI tradeoff?
-
-**Per-team onboarding** (`team-config.yaml`):
-
-```yaml
-team:
-  name: "flight-pricing"
-  services:
-    - { name: fprtckt, repo: "traveloka/fpr-fprtckt", test_framework: karate }
-requirement_source:
-  platform: meegle             # or lark-task during POC
-  project_id: "FPRICE"
-test_generation:
-  llm_provider: "openai"       # or via internal gateway
-  domain_context_file: "domain-context.yaml"
-quality_gate:
-  e2e_blocking: true
-  coverage_threshold: 80%
-notification:
-  on_test_generated: lark
-  on_gate_failed: lark + pagerduty
-```
+These rates motivate Generate-and-Filter (§1A.6) and the §5.1 anti-pattern screen. **Without them, raw AI test generation is *worse* than human-written tests on the metrics that matter.** With Generate-and-Filter applied, the *filtered* output reaches PR — and Meta's 73% engineer acceptance is what we benchmark against, not the raw 60-80% mergeable rate.
 
 ---
 
-## 12. POC Status (live snapshot)
+## E. References
 
-This document was last validated against a real run on `2026-05-07`. Artifacts:
+**Industrial-scale LLM test gen (Meta — most cited, directly comparable to our Java/Kotlin context)**
+1. [Alshahwan et al., *Automated Unit Test Improvement using LLMs at Meta*, FSE 2024 / arXiv 2402.09171](https://arxiv.org/abs/2402.09171) — TestGen-LLM, 73% acceptance, Instagram + Facebook
+2. [*Mutation-Guided LLM-based Test Generation at Meta*, arXiv 2501.12862](https://arxiv.org/html/2501.12862v1) — ACH, 10,795 Kotlin classes
+3. [*Observation-based unit test generation at Meta*, arXiv 2402.06111](https://arxiv.org/html/2402.06111v1) — TestGen-obs, 518 tests, 5,702 faults
 
-| Artifact | Location |
-| --- | --- |
-| POC repo (poller, prompt template, domain context) | https://github.com/panlina-cmd/ai-test-gen-poc |
-| Lark task used as input | [`t291051 [Campaign Support] Search Form Condition Type or Route N sign`](https://applink.larksuite.com/client/todo/detail?guid=b08d81ca-1a06-4eb0-af52-ab620a925648&suite_entity_num=t291051) |
-| Generated tests (in target repo) | `traveloka/fpr-fprtckt` branch `ai-tests/req-t291051`, path `service-test/src/test/java/fprtckt/campaignRulesService/ai-generated/req-t291051/` |
-| Draft PR | https://github.com/traveloka/fpr-fprtckt/pull/1573 |
-| Updated design doc | this file (also at `~/Documents/AI-Testing-Technical-Design.md`) |
+**Mutation testing & AI test quality measurement**
+4. [*Mutation Testing Exposes What AI-Generated Test Suites Actually Miss* (AI:Productivity, 2026)](https://aiproductivity.ai/news/mutation-testing-ai-generated-tests/)
+5. [*AI-Generated Tests: Quality, Coverage, Trust* (PanDev Metrics, 2026)](https://pandev-metrics.com/docs/blog/ai-generated-tests-quality)
+6. [*How to Test AI-Generated Code: An SDET's 2026 Playbook* (QASkills.sh)](https://qaskills.sh/blog/testing-ai-generated-code-sdet-playbook)
+7. [PIT mutation testing for Java](https://pitest.org/)
 
-**What the POC validated (Stage 1A only):**
+**Prompt evaluation & regression suites**
+8. [Promptfoo Tutorial 2026](https://noqta.tn/en/tutorials/promptfoo-llm-evals-testing-ai-apps-2026)
+9. [LangSmith Evaluation Types](https://docs.langchain.com/langsmith/evaluation-types)
+10. [Best Prompt Testing Tools In 2026 (Adaline)](https://www.adaline.ai/blog/best-prompt-testing-tools-in-2026)
 
-- ✅ Lark Task → AC extraction works on **unstructured prose** (no `[ACn]` markers required) — 7 testable ACs were extracted from a free-form PRD discussion
-- ✅ Karate `.feature` + JSON fixtures generated, conforming to fprtckt's existing convention (`{serviceName}/ai-generated/req-{ID}/`)
-- ✅ Bi-directional Lark ↔ PR linkage (task description appended with PR URL; PR body links back to task)
-- ✅ `@assumed-spec` tag flow: AI flags placeholder API contract for human PRD reconciliation rather than guessing silently
-- ✅ `@ignoreAtPRTest` tag prevents tests-before-code from breaking PR CI while @assumed-spec is unresolved
-- ✅ Worktree-based isolation: AI Tests branch created without disturbing developer's working changes
-
-**What still needs validation:**
-
-- Real LLM call (the gateway is wired in `tools/test_gen/poc.py` but was not run end-to-end in this POC due to environment constraints)
-- AC change workflow (§1A.4) — needs a requirement that actually changes
-- Bi-directional Meegle traceability (`linked_test_prs` field) — Meegle integration deferred to Phase 2
-- All other stages (1B, 2A, 2B, 3A, 3B, 4A) — see Execution Plan
-
-**Recommended next POC slice:** Stage 2B (Copilot Agent for regression tests) — leverages existing GitHub Copilot license, no LLM gateway dependency, fastest time-to-value.
-
----
-
-## 13. References
+**Diffblue Cover benchmarks (Java unit-test layer)**
+11. [Diffblue Cover vs Claude, Copilot & Qodo: 2025 Benchmark](https://www.diffblue.com/resources/diffblue-cover-vs-ai-coding-assistants-benchmark-2025/)
+12. [Diffblue Testing Agent enterprise benchmark (81% coverage)](https://www.diffblue.com/resources/benchmark-report-autonomous-unit-test-generation-at-enterprise-scale/)
 
 **Enterprise case studies (2026)**
-1. [Trusted Shops -90% test creation effort with BrowserStack AI](https://enterprise.browserstack.com/case-study/trusted-shops-achieves-90-reduction-in-test-creation-effort-with-browserstack-ai-powered-test-management)
-2. [Insurance enterprise -80% with CoTester](https://testgrid.io/blog/cotester-ai-test-generation-insurance-case-study/)
-3. [B2B SaaS regression 3w → 4h, -65% prod bugs (AISD)](https://aisoftwaredev.io/case-studies/qa-transformation/index.html)
-4. [Clearpoint Strategy: 250 E2E in a month, $500K/yr saved (Checksum)](https://www.checksum.ai/case-studies/clearpoint-strategy-qa-automation-savings)
-5. [AI Test Case Maintenance: 400 cases, 4 agents (QA Test Lab, 2026-03)](https://blog.qatestlab.com/2026/03/24/ai-test-case-maintenance-400-cases-4-agents-proven-results/)
+13. [Trusted Shops -90% with BrowserStack](https://enterprise.browserstack.com/case-study/trusted-shops-achieves-90-reduction-in-test-creation-effort-with-browserstack-ai-powered-test-management)
+14. [Insurance -80% with CoTester](https://testgrid.io/blog/cotester-ai-test-generation-insurance-case-study/)
+15. [B2B SaaS regression 3w→4h, -65% prod bugs](https://aisoftwaredev.io/case-studies/qa-transformation/index.html)
+16. [Clearpoint Strategy: 250 E2E, $500K/yr saved](https://www.checksum.ai/case-studies/clearpoint-strategy-qa-automation-savings)
+17. [AI Test Case Maintenance: 400 cases, 4 agents](https://blog.qatestlab.com/2026/03/24/ai-test-case-maintenance-400-cases-4-agents-proven-results/)
 
 **Academic & methodology (2026)**
-6. [APITestGenie: 89% valid-test generation from requirements + API spec (arXiv 2026)](https://arxiv.org/html/2604.02039v1)
-7. [Spec-to-Eval: Translating Product Requirements into Falsifiable LLM Criteria (Tianpan, 2026-04)](https://tianpan.co/blog/2026-04-14-spec-to-eval-translating-product-requirements-into-falsifiable-llm-criteria)
-8. [Multi-Step Generation of Test Specifications using LLMs for System-Level Requirements (ACL 2025 industry)](https://aclanthology.org/2025.acl-industry.11/)
-9. [LLM-Driven Test Case Generation: A Practical Enterprise Guide (Avo)](https://avoautomation.com/blog/llm-driven-test-case-generation-a-practical-enterprise-guide)
+18. [APITestGenie (arXiv 2026)](https://arxiv.org/html/2604.02039v1)
+19. [Spec-to-Eval (Tianpan, 2026-04)](https://tianpan.co/blog/2026-04-14-spec-to-eval-translating-product-requirements-into-falsifiable-llm-criteria)
+20. [Multi-Step Generation for System-Level Requirements (ACL 2025)](https://aclanthology.org/2025.acl-industry.11/)
+21. [LLM-Driven Test Case Generation: Practical Enterprise Guide (Avo)](https://avoautomation.com/blog/llm-driven-test-case-generation-a-practical-enterprise-guide)
 
 **Industry analysis**
-10. [Gartner Magic Quadrant for AI-Augmented Software Testing 2025](https://www.uipath.com/resources/automation-analyst-reports/gartner-magic-quadrant-ai-augmented-software-testing-tools)
-11. [Uber DragonCrawl: AI-Powered Mobile Testing](https://www.zenml.io/llmops-database/dragoncrawl-uber-s-journey-to-ai-powered-mobile-testing-using-small-language-models)
-12. [The State of AI Testing in 2026](https://www.plaintest.dev/blog/state-of-ai-testing-2026/)
-13. [QA Trends 2026: AI, Agents, Future of Testing](https://www.tricentis.com/blog/qa-trends-ai-agentic-testing)
-14. [Best AI Testing Tools 2026 (Mechasm)](https://mechasm.ai/blog/best-ai-test-automation-tools-2026)
-15. [I Tested 9 Best AI Testing Tools in 2026 (allaboutai.com)](https://www.allaboutai.com/best-ai-tools/productivity/testing/)
+22. [Gartner Magic Quadrant for AI-Augmented Software Testing 2025](https://www.uipath.com/resources/automation-analyst-reports/gartner-magic-quadrant-ai-augmented-software-testing-tools)
+23. [Uber DragonCrawl: AI-Powered Mobile Testing](https://www.zenml.io/llmops-database/dragoncrawl-uber-s-journey-to-ai-powered-mobile-testing-using-small-language-models)
+24. [The State of AI Testing in 2026](https://www.plaintest.dev/blog/state-of-ai-testing-2026/)
+25. [QA Trends 2026: AI, Agents, Future of Testing (Tricentis)](https://www.tricentis.com/blog/qa-trends-ai-agentic-testing)
 
 **Internal**
 - Original: AI-Powered Testing Strategy for Pricing Services (Lark Wiki)
 - Meegle Requirement Management Platform
 - GitHub Enterprise Copilot Agent Documentation
-- `test-master` skill (quality methodology reference)
+- `test-master` skill at `~/.github/skills/test-master/`

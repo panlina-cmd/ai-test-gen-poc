@@ -1,19 +1,15 @@
 #!/usr/bin/env python3
-"""
-AI Test Gen POC — Lark Task → Karate Tests → local branch + (optional) PR.
+"""Legacy CLI wrapper — Lark Task → Karate tests → local branch + PR.
 
-POC scope:
-- Lark API: read task, patch task description with PR/branch link.
-- LLM: prompt template `prompts/stage1a-lark-task.j2`.
-- Repo write: stages files in repo, creates branch, commits, prints next steps.
-- GitHub PR open: stubbed (requires GITHUB_TOKEN + repo); otherwise prints `gh` command.
+This entry point pre-dates the FastAPI service. It's kept for the
+existing Lark-Task workflow (`./handoff.sh` and friends) and for any
+demo script that still drives the pipeline from the shell.
+
+Internally it now imports the same modules that the service uses, so
+prompts and parsing logic don't drift.
 
 Usage:
-    python3 poc.py --task-guid <GUID> [--repo PATH] [--dry-run]
-
-This scaffold is intentionally <300 lines. Production version should split
-into modules and add: webhook signature verification, retries, observability,
-LLM cost tracking, and Lark event-subscription mode.
+    python -m tools.test_gen.poc --task-guid <GUID> [--repo PATH] [--dry-run]
 """
 from __future__ import annotations
 
@@ -23,23 +19,22 @@ import os
 import re
 import subprocess
 import sys
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import yaml  # PyYAML
+import yaml
+
+# Reuse the service modules — keep behaviour aligned.
+from . import few_shot, llm
 
 LARK_BASE = "https://open.larksuite.com/open-apis"
 
 
-# ────────────────────────────── Lark client ──────────────────────────────
+# ────────────────────────────── Lark Task v2 client ──────────────────────
+
 
 class LarkClient:
-    """Minimal wrapper around Lark Open Platform Task v2 API.
-
-    For the POC we expose `get_task`, `patch_task_description`. In the
-    Cursor-based demo these are bypassed in favor of MCP calls.
-    """
+    """Minimal Lark Open Platform Task v2 wrapper for the legacy path."""
 
     def __init__(self, app_id: str, app_secret: str):
         self.app_id = app_id
@@ -48,6 +43,7 @@ class LarkClient:
 
     def _tenant_token(self) -> str:
         import httpx
+
         if self._token:
             return self._token
         r = httpx.post(
@@ -61,6 +57,7 @@ class LarkClient:
 
     def get_task(self, task_guid: str) -> dict[str, Any]:
         import httpx
+
         r = httpx.get(
             f"{LARK_BASE}/task/v2/tasks/{task_guid}",
             headers={"Authorization": f"Bearer {self._tenant_token()}"},
@@ -72,6 +69,7 @@ class LarkClient:
 
     def patch_task_description(self, task_guid: str, new_description: str) -> None:
         import httpx
+
         r = httpx.patch(
             f"{LARK_BASE}/task/v2/tasks/{task_guid}",
             headers={"Authorization": f"Bearer {self._tenant_token()}"},
@@ -85,142 +83,31 @@ class LarkClient:
         r.raise_for_status()
 
 
-# ────────────────────────────── AC extraction ──────────────────────────────
+# ────────────────────────────── small helpers ────────────────────────────
 
-AC_MARKER_RE = re.compile(r"\[AC(\d+)\]\s*(.+)", re.IGNORECASE)
-
-
-@dataclass
-class AcceptanceCriterion:
-    id: str
-    text: str
-
-
-def parse_explicit_acs(description: str) -> list[AcceptanceCriterion]:
-    """Pull `[ACn] ...` lines if present."""
-    out = []
-    for line in description.splitlines():
-        m = AC_MARKER_RE.search(line)
-        if m:
-            out.append(AcceptanceCriterion(id=f"AC{m.group(1)}", text=m.group(2).strip()))
-    return out
-
-
-# ────────────────────────────── Prompt build ──────────────────────────────
 
 def load_domain_context(repo: Path) -> dict[str, Any]:
     return yaml.safe_load((repo / "domain-context.yaml").read_text())
 
 
-def build_prompt(template_path: Path, **vars: Any) -> str:
-    """Light-weight templating; avoids Jinja2 dependency for the scaffold."""
+def build_legacy_prompt(template_path: Path, **vars_: Any) -> str:
+    """Light-weight templating for the original stage1a-lark-task.j2 file.
+
+    We keep the simple curly-brace replacement here rather than switching
+    to Jinja so the existing prompt file (committed for the 2026-05-07
+    demo) is preserved verbatim — that template was deliberately kept
+    Jinja-free to be eyeballable.
+    """
     txt = template_path.read_text()
-    for k, v in vars.items():
+    for k, v in vars_.items():
         if isinstance(v, list):
             v = ", ".join(map(str, v))
         txt = txt.replace("{{ " + k + " }}", str(v))
     return txt
 
 
-# ────────────────────────────── LLM call ──────────────────────────────
-
-def call_llm(prompt: str) -> dict[str, Any]:
-    """Call the Traveloka GenAI gateway and parse the JSON response.
-
-    Gateway: https://genai.stg.tvlk-data.com/chat/completions
-    Auth: Bearer token via env LLM_API_KEY
-    Model: env LLM_MODEL (default: gemini-2.5-flash)
-
-    The prompt is expected to ask the LLM to return strict JSON
-    (see prompts/stage1a-lark-task.j2 §"Output format"). This function
-    extracts that JSON from the assistant message and returns it as a dict.
-    """
-    if os.environ.get("POC_FAKE_LLM") == "1":
-        # Dev/CI mode — caller injects expected `files` separately.
-        return {"_fake": True}
-
-    import httpx
-
-    api_key = os.environ.get("LLM_API_KEY")
-    if not api_key:
-        sys.exit("Set LLM_API_KEY (or POC_FAKE_LLM=1)")
-    base_url = os.environ.get("LLM_API_URL", "https://genai.stg.tvlk-data.com/chat/completions")
-    model = os.environ.get("LLM_MODEL", "gemini-2.5-flash")
-
-    body = {
-        "model": model,
-        "messages": [
-            {
-                "role": "system",
-                "content": (
-                    "You are a Senior QA Engineer producing acceptance tests for a "
-                    "Java + Karate codebase. You must respond with strict JSON only "
-                    "(no prose outside the JSON, no markdown fences). The schema "
-                    "is defined in the user message's 'Output format' section."
-                ),
-            },
-            {"role": "user", "content": prompt},
-        ],
-        "temperature": 0.2,
-    }
-
-    r = httpx.post(
-        base_url,
-        headers={
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json",
-        },
-        json=body,
-        timeout=120.0,
-    )
-    r.raise_for_status()
-    data = r.json()
-
-    raw_text = data["choices"][0]["message"]["content"]
-    return _extract_json(raw_text)
-
-
-def _extract_json(text: str) -> dict[str, Any]:
-    """Pull the first balanced JSON object out of an LLM message body.
-
-    LLMs sometimes wrap JSON in ```json fences or add stray prose. We strip
-    fences and grab from the first '{' to the matching '}'.
-    """
-    text = text.strip()
-    if text.startswith("```"):
-        text = text.split("\n", 1)[1] if "\n" in text else text
-        text = text.rsplit("```", 1)[0]
-    start = text.find("{")
-    if start < 0:
-        raise ValueError(f"LLM returned no JSON object: {text[:200]}")
-    depth = 0
-    in_str = False
-    esc = False
-    for i in range(start, len(text)):
-        ch = text[i]
-        if in_str:
-            if esc:
-                esc = False
-            elif ch == "\\":
-                esc = True
-            elif ch == '"':
-                in_str = False
-            continue
-        if ch == '"':
-            in_str = True
-        elif ch == "{":
-            depth += 1
-        elif ch == "}":
-            depth -= 1
-            if depth == 0:
-                return json.loads(text[start : i + 1])
-    raise ValueError("Unbalanced JSON in LLM response")
-
-
-# ────────────────────────────── Repo write ──────────────────────────────
-
 def write_files(repo: Path, files: list[dict[str, str]]) -> list[Path]:
-    written = []
+    written: list[Path] = []
     for f in files:
         dst = repo / f["path"]
         dst.parent.mkdir(parents=True, exist_ok=True)
@@ -230,7 +117,9 @@ def write_files(repo: Path, files: list[dict[str, str]]) -> list[Path]:
 
 
 def git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", "-C", str(repo), *args], check=check, capture_output=True, text=True)
+    return subprocess.run(
+        ["git", "-C", str(repo), *args], check=check, capture_output=True, text=True
+    )
 
 
 def create_branch_and_commit(
@@ -248,38 +137,61 @@ def create_branch_and_commit(
     return branch
 
 
-# ────────────────────────────── Main ──────────────────────────────
+# ────────────────────────────── main ──────────────────────────────
+
+
+def call_legacy_llm(prompt: str) -> dict[str, Any]:
+    """Wrap llm.call_llm so legacy callers can still get a `files`/`pr_body`
+    response shape from `prompts/stage1a-lark-task.j2`. Mock mode returns
+    a stub so dry-runs work."""
+    if llm.is_mock_mode():
+        # We don't have a step-1a fixture; return a tiny stub.
+        return {
+            "files": [],
+            "pr_body": "# Mock PR body (POC_FAKE_LLM=1)\n",
+            "extracted_acs": [],
+            "model_metadata": {"model": "mock", "prompt_version": "stage1a-lark-task.v1"},
+        }
+    return llm.call_llm(prompt, step="extract")
+
 
 def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("--task-guid", required=True)
     p.add_argument("--repo", default=str(Path(__file__).resolve().parents[2]))
-    p.add_argument("--dry-run", action="store_true", help="Print actions; don't write or call APIs.")
+    p.add_argument("--dry-run", action="store_true")
     args = p.parse_args()
 
     repo = Path(args.repo)
     print(f"[poc] repo = {repo}")
 
-    # 1. Fetch task
     lark = LarkClient(os.environ.get("LARK_APP_ID", ""), os.environ.get("LARK_APP_SECRET", ""))
     if args.dry_run or not (lark.app_id and lark.app_secret):
-        print("[poc] DRY-RUN — using fixture task data")
-        task = json.loads((Path(__file__).parent / "fixtures/task_t291051.json").read_text())
+        fixture = Path(__file__).parent / "fixtures/task_t291051.json"
+        if not fixture.exists():
+            print("[poc] DRY-RUN — no fixture; using minimal synthetic task")
+            task = {
+                "task_id": args.task_guid,
+                "summary": "(no Lark creds, dry-run synthetic task)",
+                "description": "[AC1] placeholder",
+            }
+        else:
+            task = json.loads(fixture.read_text())
     else:
         task = lark.get_task(args.task_guid)
 
     summary = task["summary"]
     description = task["description"]
-    requirement_id = re.search(r"(t\d+|FPRICE-\d+)", task.get("task_id", "") + summary).group(1)
-    service = "fprtckt"  # POC: hardcoded; production reads from custom_field.
+    requirement_match = re.search(r"(t\d+|FPRICE-\d+)", task.get("task_id", "") + summary)
+    requirement_id = requirement_match.group(1) if requirement_match else "unknown"
+    service = "fprtckt"
 
-    # 2. AC parse → fall back to LLM if none
-    acs = parse_explicit_acs(description)
-    print(f"[poc] explicit ACs found: {len(acs)}")
-
-    # 3. Build prompt + call LLM
     ctx = load_domain_context(repo)
-    prompt = build_prompt(
+    examples = few_shot.select_examples(ctx)
+    if examples:
+        print(f"[poc] few-shot examples: {[e['path'] for e in examples]}")
+
+    prompt = build_legacy_prompt(
         Path(__file__).parent / "prompts/stage1a-lark-task.j2",
         task_guid=args.task_guid,
         task_summary=summary,
@@ -291,7 +203,8 @@ def main() -> None:
         karate_dialect="Karate DSL",
         base_url_var=ctx["karate_conventions"]["base_url_var"],
         key_concepts=ctx["key_concepts"],
-        required_tags=[ctx["karate_conventions"]["required_tag"]] + ctx["karate_conventions"]["ai_generated_extra_tags"],
+        required_tags=[ctx["karate_conventions"]["required_tag"]]
+        + ctx["karate_conventions"]["ai_generated_extra_tags"],
         invariants=ctx["invariants"],
     )
 
@@ -301,19 +214,24 @@ def main() -> None:
         print("--- end ---")
         return
 
-    result = call_llm(prompt)
+    result = call_legacy_llm(prompt)
 
-    # 4. Write files + commit
+    if not result.get("files"):
+        print("[poc] LLM returned no files; nothing to commit (mock or error?)", file=sys.stderr)
+        return
+
     files = write_files(repo, result["files"])
-    branch = create_branch_and_commit(repo, requirement_id, files, result["pr_body"])
+    branch = create_branch_and_commit(repo, requirement_id, files, result.get("pr_body", ""))
     print(f"[poc] branch ready: {branch}")
     print("[poc] next: gh pr create --draft --title '[AI Tests] {req}' --body-file <pr_body>")
 
-    # 5. Patch Lark task description with results
     patched = description + f"\n\n## AI-Generated PR\n- branch: `{branch}`\n- files: {len(files)}"
     if not args.dry_run:
-        lark.patch_task_description(args.task_guid, patched)
-        print("[poc] task description patched")
+        try:
+            lark.patch_task_description(args.task_guid, patched)
+            print("[poc] task description patched")
+        except Exception as exc:
+            print(f"[poc] WARN: failed to patch Lark task: {exc}", file=sys.stderr)
 
 
 if __name__ == "__main__":

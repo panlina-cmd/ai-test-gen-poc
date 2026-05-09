@@ -1,6 +1,6 @@
 <mxfile host="app.diagrams.net" modified="2026-05-09T08:00:00.000Z" agent="draw.io" version="24.0.0" type="device">
   <diagram id="arch-overview" name="Architecture Overview">
-    <mxGraphModel dx="1422" dy="794" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1200" pageHeight="800" math="0" shadow="0">
+    <mxGraphModel dx="1422" dy="794" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1200" pageHeight="1080" math="0" shadow="0">
       <root>
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
@@ -121,15 +121,66 @@
           <mxGeometry x="840" y="540" width="70" height="15" as="geometry" />
         </mxCell>
 
-        <!-- Output -->
+        <!-- ==================== Storage Layer ==================== -->
+        <mxCell id="storage-group" value="存储层 Storage" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=14;fontStyle=1;verticalAlign=top;spacingTop=5;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="80" y="700" width="1040" height="180" as="geometry" />
+        </mxCell>
+
+        <mxCell id="run-state-db" value="&lt;b&gt;Run State DB&lt;/b&gt;&lt;hr size=&quot;1&quot;&gt;Run 状态机&lt;br&gt;AC 版本历史&lt;br&gt;PR/refine 记录&lt;br&gt;&lt;font color=&quot;#666&quot;&gt;SQLite + EFS&lt;/font&gt;" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=10;fillColor=#FFFFFF;strokeColor=#9673a6;fontSize=11;verticalAlign=top;" vertex="1" parent="1">
+          <mxGeometry x="100" y="740" width="190" height="120" as="geometry" />
+        </mxCell>
+
+        <mxCell id="code-index" value="&lt;b&gt;Code Index Cache&lt;/b&gt;&lt;hr size=&quot;1&quot;&gt;API endpoint 列表&lt;br&gt;调用链关系&lt;br&gt;.feature 映射&lt;br&gt;&lt;font color=&quot;#666&quot;&gt;SQLite / JSON&lt;/font&gt;" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=10;fillColor=#FFFFFF;strokeColor=#9673a6;fontSize=11;verticalAlign=top;" vertex="1" parent="1">
+          <mxGeometry x="330" y="740" width="190" height="120" as="geometry" />
+        </mxCell>
+
+        <mxCell id="coverage-store" value="&lt;b&gt;Coverage Reports&lt;/b&gt;&lt;hr size=&quot;1&quot;&gt;覆盖率报告&lt;br&gt;Gap 列表&lt;br&gt;趋势数据 (52w)&lt;br&gt;&lt;font color=&quot;#666&quot;&gt;SQLite / JSON&lt;/font&gt;" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=10;fillColor=#FFFFFF;strokeColor=#9673a6;fontSize=11;verticalAlign=top;" vertex="1" parent="1">
+          <mxGeometry x="560" y="740" width="190" height="120" as="geometry" />
+        </mxCell>
+
+        <mxCell id="prd-mapping" value="&lt;b&gt;PRD-Code Mapping&lt;/b&gt;&lt;hr size=&quot;1&quot;&gt;Lark URL ↔ 模块&lt;br&gt;AC ↔ API endpoint&lt;br&gt;PR ↔ PRD 关联&lt;br&gt;&lt;font color=&quot;#666&quot;&gt;SQLite 表&lt;/font&gt;" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=10;fillColor=#FFFFFF;strokeColor=#9673a6;fontSize=11;verticalAlign=top;" vertex="1" parent="1">
+          <mxGeometry x="790" y="740" width="190" height="120" as="geometry" />
+        </mxCell>
+
+        <mxCell id="llm-cache" value="&lt;b&gt;LLM Cache&lt;/b&gt;&lt;br&gt;&lt;font color=&quot;#666&quot; style=&quot;font-size:10px&quot;&gt;Prompt 缓存 · token 统计&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#9673a6;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="1010" y="760" width="100" height="60" as="geometry" />
+        </mxCell>
+
+        <!-- Arrows: Agents → Storage -->
+        <mxCell id="arr-ca-codeindex" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#9673a6;strokeWidth=1;dashed=1;endArrow=open;endFill=0;" edge="1" source="code-analyzer" target="code-index" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arr-orch-runstate" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#9673a6;strokeWidth=1;dashed=1;endArrow=open;endFill=0;" edge="1" source="orch-group" target="run-state-db" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arr-ca-coverage" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#9673a6;strokeWidth=1;dashed=1;endArrow=open;endFill=0;" edge="1" source="code-analyzer" target="coverage-store" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arr-ac-prd" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#9673a6;strokeWidth=1;dashed=1;endArrow=open;endFill=0;" edge="1" source="ac-extractor" target="prd-mapping" parent="1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Output (moved down) -->
         <mxCell id="output" value="&lt;b&gt;GitHub&lt;/b&gt;&lt;br&gt;Draft PR / PR Comment / Commit" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=10;fillColor=#f8cecc;strokeColor=#b85450;fontSize=11;" vertex="1" parent="1">
-          <mxGeometry x="500" y="690" width="200" height="70" as="geometry" />
+          <mxGeometry x="420" y="940" width="200" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="lark-output" value="&lt;b&gt;Lark&lt;/b&gt;&lt;br&gt;Card / 覆盖率报告" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=10;fillColor=#f8cecc;strokeColor=#b85450;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="680" y="940" width="200" height="70" as="geometry" />
         </mxCell>
         <mxCell id="arr-qf-out" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#b85450;strokeWidth=2;" edge="1" source="quality-filter" target="output" parent="1">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
               <mxPoint x="990" y="660" />
-              <mxPoint x="600" y="660" />
+              <mxPoint x="520" y="660" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="arr-orch-lark" style="edgeStyle=orthogonalEdgeStyle;rounded=1;strokeColor=#b85450;strokeWidth=2;" edge="1" source="orch-group" target="lark-output" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1050" y="350" />
+              <mxPoint x="1140" y="350" />
+              <mxPoint x="1140" y="975" />
             </Array>
           </mxGeometry>
         </mxCell>

@@ -1,0 +1,151 @@
+# AI Test Gen — CI/CD for AWS ECS Fargate
+#
+#   PR / push:   build-and-test (always)
+#   push main:   build-and-test → build-and-deploy
+#
+# ── First-deploy chicken-and-egg ──
+#
+# This workflow's `build-and-deploy` job assumes both the ECR repo
+# `testgen-service` and the ECS service `testgen-service` already exist
+# (they're created by `deploy/aws-setup.md`). On the very first deploy
+# there will be no service yet — push one image manually first:
+#
+#     aws ecr get-login-password --region $AWS_REGION \
+#         | docker login --username AWS --password-stdin $ECR_REPO_URI
+#     docker build -t $ECR_REPO_URI:latest .
+#     docker push $ECR_REPO_URI:latest
+#
+# Then run the steps in `deploy/aws-setup.md` §9 to create the service
+# pointed at that image. Subsequent merges to `main` trigger this
+# workflow and roll forward via `aws ecs update-service`.
+#
+# ── Required GitHub configuration ──
+#
+#   Repository secrets:
+#     AWS_ROLE_ARN_DEPLOY   IAM role ARN trusted by GitHub OIDC
+#                           (must allow ecr push, ecs update-service)
+#
+#   Repository variables:
+#     AWS_REGION            e.g. ap-southeast-1
+#     ECR_REPOSITORY        e.g. testgen-service
+#     ECS_CLUSTER           e.g. testgen-cluster
+#     ECS_SERVICE           e.g. testgen-service
+#
+# Set them in Settings → Secrets and variables → Actions.
+
+name: deploy-ecs
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+# OIDC token is needed by aws-actions/configure-aws-credentials.
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-ecs-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-test:
+    name: lint + tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: tools/test_gen/requirements.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r tools/test_gen/requirements.txt
+
+      - name: Lint (ruff)
+        run: ruff check tools/ tests/
+
+      - name: Unit + E2E tests (mock mode)
+        env:
+          POC_FAKE_LLM: "1"
+          POC_FAKE_GITHUB: "1"
+          POC_USE_FIXTURE_PRD: "1"
+          POC_FAKE_LARK_IM: "1"
+        run: pytest tests/ -v
+
+  build-and-deploy:
+    name: build image + deploy to ECS
+    needs: build-and-test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN_DEPLOY }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: gha-testgen-${{ github.run_id }}
+
+      - name: Login to Amazon ECR
+        id: ecr-login
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Set image tags
+        id: tags
+        run: |
+          REGISTRY="${{ steps.ecr-login.outputs.registry }}"
+          REPO="${{ vars.ECR_REPOSITORY }}"
+          SHA="${{ github.sha }}"
+          echo "image_sha=${REGISTRY}/${REPO}:${SHA}"    >> "$GITHUB_OUTPUT"
+          echo "image_latest=${REGISTRY}/${REPO}:latest" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          push: true
+          tags: |
+            ${{ steps.tags.outputs.image_sha }}
+            ${{ steps.tags.outputs.image_latest }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          provenance: false
+
+      - name: Force new ECS deployment
+        run: |
+          aws ecs update-service \
+              --cluster "${{ vars.ECS_CLUSTER }}" \
+              --service "${{ vars.ECS_SERVICE }}" \
+              --force-new-deployment \
+              --region "${{ vars.AWS_REGION }}" \
+              --query 'service.{name:serviceName,desired:desiredCount,td:taskDefinition}' \
+              --output table
+
+      - name: Wait for service stability (max 15 min)
+        run: |
+          aws ecs wait services-stable \
+              --cluster "${{ vars.ECS_CLUSTER }}" \
+              --services "${{ vars.ECS_SERVICE }}" \
+              --region "${{ vars.AWS_REGION }}"
+
+      - name: Deployment summary
+        if: always()
+        run: |
+          {
+            echo "## Deployment summary"
+            echo ""
+            echo "- Image: \`${{ steps.tags.outputs.image_sha }}\`"
+            echo "- Cluster: \`${{ vars.ECS_CLUSTER }}\`"
+            echo "- Service: \`${{ vars.ECS_SERVICE }}\`"
+            echo "- Region: \`${{ vars.AWS_REGION }}\`"
+          } >> "$GITHUB_STEP_SUMMARY"

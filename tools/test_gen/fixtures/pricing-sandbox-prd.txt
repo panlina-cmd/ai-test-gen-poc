@@ -1,0 +1,48 @@
+[PRD] - Pricing Sandbox 
+
+Target Release: Q2 2026
+Initiative: Pricing Product OP1 2026
+Document Status: Product Requirements Document
+Document Owner: @Ekin Njotoatmodjo
+
+Replace the use-cases of Pricing Simulator Tool by enhancing the Search Simulation Tool to a Pricing Sandbox to support real-world payload construction and simulation of unapproved (draft) pricing rules to eliminate revenue leakage.
+
+Background and Strategic Fit:
+Currently, the Pricing Simulator relies on manual JSON construction. This creates two critical points of failure:
+- Payload Accuracy: Users often fail to replicate complex supply context, leading to "false values" in the simulator that can cause production issues.
+- Lack of Pre-Approval Testing: There is no "sandbox" to test proposed pricing rules before they are approved and live, forcing teams to do production testing when the rules are already live or rely on manual logic verification.
+
+Business Goal:
+- Increase Net Revenue by optimizing margin rules via safe testing → $NR YoY TDT Target
+- Minimize Revenue Leakage → 0% loss attributed to pricing misconfiguration
+
+Development Goal:
+- Near-Parity with Live Supply → 100% match between simulated payloads and actual fprtckt calls
+- Pre-Approval Validation → Enable simulation against "Pending" or "Draft" rule states
+
+Proposed Logic and Workflow:
+
+Feature I: Live Payload Constructor
+The primary bottleneck is the discrepancy between assumed supply fares and actual live payloads. By implementing a Live Payload Constructor, we shift the burden of accuracy from the user to the system. By simply inputting a flightId, the simulator will automatically fetch and populate the exact parameters used in the live environment.
+- Input: User enters a unique flightId.
+- Process: The system parses flightId and constructs a payload.
+- Output: An auto-populated JSON payload that includes fare, contexts, supply data.
+- Editability: Users must still be able to tweak the auto-populated values for "What-if" scenarios.
+
+Feature II: Unapproved Version Dry Run
+Currently, we lack a "sandbox" for rule configuration; we can verify what is already live, but we cannot safely predict the impact of what is currently being proposed. The Unapproved Version Simulator bridges this gap.
+- We should introduce a toggle or environment selector to choose which rule is set to test against.
+  - Live Rules: Standard check against the currently active pricing engine.
+  - Draft Rules: The simulator calls fprtckt using a "Simulation Flag" that directs the engine to look at the Draft/Unapproved database table instead of the Production table.
+- Comparison View: Side-by-side results showing:
+  - Result with Live Rules.
+  - Result with Unapproved Rules.
+  - Delta in final price and margin.
+
+Feature III: Enhancement of Search Simulation
+The Supply Team currently utilizes a Search Simulation Tool that mimics user searches and displays real-time pricing exactly as a user would see it.
+To maximize its utility, we now need to enhance the tool to support unapproved versioning. This update will allow us to preview and display prices from tools that have not yet been finalized or approved.
+Tool Interface and User Journey: TBA
+
+Conclusion:
+The refined workflow transforms the simulator into a comparison engine. A user fetches a real-world payload, applies a proposed rule adjustment, and instantly views the delta between the live price and the projected price.

@@ -1,0 +1,65 @@
+{
+  "files": [
+    {
+      "path": "service-test/src/test/java/fprtckt/ai-generated/req-pricing-sandbox/routeNSign-livePricing.feature",
+      "content": "@fprtckt @ai-generated @req-pricing-sandbox @ignoreAtPRTest\nFeature: Pricing Sandbox \u2014 Live Rules path (Simulation Flag absent)\n\n  # AC3: When toggle = 'Live Rules', fprtckt MUST look up rules from the Production\n  # table only (no Simulation Flag). Price returned MUST be computed using the\n  # currently-active live rule for that flightId.\n\n  Background:\n    * url fprtckt.host\n    * path '/api/pricing/calculate'\n    * configure headers = { 'Content-Type': 'application/json' }\n\n  @positive\n  Scenario: AC3a \u2014 Active live pricing rule applies and returns adjusted price\n    * def request = read('data/request_live_active_rule.json')\n    Given request request\n    When method POST\n    Then status 200\n    And match response.ruleSource == 'PRODUCTION'\n    And match response.simulationFlag == false\n    And match response.appliedRuleId == 'LIVE-RULE-PRICING-001'\n    And match response.finalPrice == 920.00\n    And match response.margin == 70.00\n\n  @negative @boundary @expired-rule\n  Scenario: AC3b \u2014 Expired live rule MUST NOT be applied (boundary on validUntil)\n    * def request = read('data/request_live_expired_rule.json')\n    Given request request\n    When method POST\n    Then status 200\n    And match response.ruleSource == 'PRODUCTION'\n    And match response.simulationFlag == false\n    And match response.appliedRuleId == null\n    And match response.finalPrice == 1000.00\n    And match response.skipReason == 'RULE_EXPIRED'\n\n  @negative\n  Scenario: AC3c \u2014 Live path MUST NOT read from Draft table even if a draft exists\n    * def request = read('data/request_live_with_draft_present.json')\n    Given request request\n    When method POST\n    Then status 200\n    And match response.ruleSource == 'PRODUCTION'\n    And match response.simulationFlag == false\n    And match response.appliedRuleId == 'LIVE-RULE-PRICING-002'\n    And match response.finalPrice == 880.00\n    # Critical: a draft rule with a steeper discount exists (DRAFT-RULE-PRICING-X)\n    # but MUST NOT be applied because Simulation Flag is false.\n    And match response.appliedRuleId != 'DRAFT-RULE-PRICING-X'\n"
+    },
+    {
+      "path": "service-test/src/test/java/fprtckt/ai-generated/req-pricing-sandbox/routeNSign-draftPricing.feature",
+      "content": "@fprtckt @ai-generated @req-pricing-sandbox @ignoreAtPRTest\nFeature: Pricing Sandbox \u2014 Draft Rules path (Simulation Flag = true)\n\n  # AC4: When user selects toggle = 'Draft Rules' and the request carries\n  # simulationFlag = true, fprtckt MUST read from the Draft/Unapproved table\n  # (not Production) and return a price computed using the draft rule.\n\n  Background:\n    * url fprtckt.host\n    * path '/api/pricing/calculate'\n    * configure headers = { 'Content-Type': 'application/json' }\n\n  @positive\n  Scenario: AC4a \u2014 Draft rule is applied when simulationFlag is true\n    * def request = read('data/request_draft_active_rule.json')\n    Given request request\n    When method POST\n    Then status 200\n    And match response.ruleSource == 'DRAFT'\n    And match response.simulationFlag == true\n    And match response.appliedRuleId == 'DRAFT-RULE-PRICING-101'\n    And match response.finalPrice == 850.00\n    And match response.margin == 50.00\n\n  @negative @flag-mismatch\n  Scenario: AC4b \u2014 simulationFlag=false MUST resolve from PRODUCTION even if a draft exists\n    * def request = read('data/request_draft_flag_false.json')\n    Given request request\n    When method POST\n    Then status 200\n    And match response.ruleSource == 'PRODUCTION'\n    And match response.simulationFlag == false\n    And match response.appliedRuleId == 'LIVE-RULE-PRICING-002'\n    And match response.finalPrice == 880.00\n    And match response.appliedRuleId != 'DRAFT-RULE-PRICING-101'\n\n  @negative @leakage-regression\n  Scenario: AC4c \u2014 Production rule MUST NOT bleed into Draft path (table isolation)\n    * def request = read('data/request_draft_isolation.json')\n    Given request request\n    When method POST\n    Then status 200\n    And match response.ruleSource == 'DRAFT'\n    And match response.simulationFlag == true\n    And match response.appliedRuleId == 'DRAFT-RULE-PRICING-200'\n    # Critical: a production rule with a higher discount exists (LIVE-RULE-PRICING-009)\n    # but MUST NOT be applied because the draft path reads only from the Unapproved table.\n    And match response.appliedRuleId != 'LIVE-RULE-PRICING-009'\n    And match response.finalPrice == 950.00\n\n  @boundary @priority\n  Scenario: AC4d \u2014 Highest-priority draft rule wins when multiple drafts match\n    * def request = read('data/request_draft_multi_priority.json')\n    Given request request\n    When method POST\n    Then status 200\n    And match response.ruleSource == 'DRAFT'\n    And match response.simulationFlag == true\n    And match response.appliedRuleId == 'DRAFT-RULE-PRICING-HI'\n    And match response.candidateRuleIds contains 'DRAFT-RULE-PRICING-LO'\n    And match response.finalPrice == 800.00\n"
+    },
+    {
+      "path": "service-test/src/test/java/fprtckt/ai-generated/req-pricing-sandbox/data/request_live_active_rule.json",
+      "content": "{\n  \"flightId\": \"FL-CGK-SIN-20260615-GA826\",\n  \"simulationFlag\": false,\n  \"pricingTable\": \"PRODUCTION\",\n  \"basePrice\": 1000.00,\n  \"currency\": \"SGD\",\n  \"context\": {\n    \"route\": { \"origin\": \"CGK\", \"destination\": \"SIN\" },\n    \"tripType\": \"ONE_WAY\",\n    \"subclass\": \"Y\"\n  }\n}\n"
+    },
+    {
+      "path": "service-test/src/test/java/fprtckt/ai-generated/req-pricing-sandbox/data/request_live_expired_rule.json",
+      "content": "{\n  \"flightId\": \"FL-CGK-SIN-20260615-GA826\",\n  \"simulationFlag\": false,\n  \"pricingTable\": \"PRODUCTION\",\n  \"basePrice\": 1000.00,\n  \"currency\": \"SGD\",\n  \"asOfDate\": \"2026-06-15\",\n  \"ruleHints\": { \"expectedRuleStatus\": \"EXPIRED\" },\n  \"context\": {\n    \"route\": { \"origin\": \"CGK\", \"destination\": \"SIN\" },\n    \"tripType\": \"ONE_WAY\",\n    \"subclass\": \"Y\"\n  }\n}\n"
+    },
+    {
+      "path": "service-test/src/test/java/fprtckt/ai-generated/req-pricing-sandbox/data/request_live_with_draft_present.json",
+      "content": "{\n  \"flightId\": \"FL-DPS-SYD-20260720-GA712\",\n  \"simulationFlag\": false,\n  \"pricingTable\": \"PRODUCTION\",\n  \"basePrice\": 1000.00,\n  \"currency\": \"SGD\",\n  \"context\": {\n    \"route\": { \"origin\": \"DPS\", \"destination\": \"SYD\" },\n    \"tripType\": \"ONE_WAY\",\n    \"subclass\": \"M\"\n  },\n  \"ruleHints\": { \"draftRuleAlsoExists\": \"DRAFT-RULE-PRICING-X\" }\n}\n"
+    },
+    {
+      "path": "service-test/src/test/java/fprtckt/ai-generated/req-pricing-sandbox/data/request_draft_active_rule.json",
+      "content": "{\n  \"flightId\": \"FL-CGK-NRT-20260801-GA880\",\n  \"simulationFlag\": true,\n  \"pricingTable\": \"DRAFT\",\n  \"basePrice\": 1000.00,\n  \"currency\": \"SGD\",\n  \"context\": {\n    \"route\": { \"origin\": \"CGK\", \"destination\": \"NRT\" },\n    \"tripType\": \"ONE_WAY\",\n    \"subclass\": \"Y\"\n  }\n}\n"
+    },
+    {
+      "path": "service-test/src/test/java/fprtckt/ai-generated/req-pricing-sandbox/data/request_draft_flag_false.json",
+      "content": "{\n  \"flightId\": \"FL-DPS-SYD-20260720-GA712\",\n  \"simulationFlag\": false,\n  \"pricingTable\": \"PRODUCTION\",\n  \"basePrice\": 1000.00,\n  \"currency\": \"SGD\",\n  \"context\": {\n    \"route\": { \"origin\": \"DPS\", \"destination\": \"SYD\" },\n    \"tripType\": \"ONE_WAY\",\n    \"subclass\": \"M\"\n  }\n}\n"
+    },
+    {
+      "path": "service-test/src/test/java/fprtckt/ai-generated/req-pricing-sandbox/data/request_draft_isolation.json",
+      "content": "{\n  \"flightId\": \"FL-SIN-HKG-20260910-GA902\",\n  \"simulationFlag\": true,\n  \"pricingTable\": \"DRAFT\",\n  \"basePrice\": 1000.00,\n  \"currency\": \"SGD\",\n  \"context\": {\n    \"route\": { \"origin\": \"SIN\", \"destination\": \"HKG\" },\n    \"tripType\": \"ONE_WAY\",\n    \"subclass\": \"Y\"\n  },\n  \"ruleHints\": { \"productionRuleAlsoExists\": \"LIVE-RULE-PRICING-009\" }\n}\n"
+    },
+    {
+      "path": "service-test/src/test/java/fprtckt/ai-generated/req-pricing-sandbox/data/request_draft_multi_priority.json",
+      "content": "{\n  \"flightId\": \"FL-CGK-PEK-20261005-GA888\",\n  \"simulationFlag\": true,\n  \"pricingTable\": \"DRAFT\",\n  \"basePrice\": 1000.00,\n  \"currency\": \"SGD\",\n  \"context\": {\n    \"route\": { \"origin\": \"CGK\", \"destination\": \"PEK\" },\n    \"tripType\": \"ONE_WAY\",\n    \"subclass\": \"Y\"\n  },\n  \"ruleHints\": { \"competingDrafts\": [\"DRAFT-RULE-PRICING-LO\", \"DRAFT-RULE-PRICING-HI\"] }\n}\n"
+    }
+  ],
+  "ac_to_scenario_map": {
+    "AC3": [
+      "AC3a \u2014 Active live pricing rule applies and returns adjusted price",
+      "AC3b \u2014 Expired live rule MUST NOT be applied (boundary on validUntil)",
+      "AC3c \u2014 Live path MUST NOT read from Draft table even if a draft exists"
+    ],
+    "AC4": [
+      "AC4a \u2014 Draft rule is applied when simulationFlag is true",
+      "AC4b \u2014 simulationFlag=false MUST resolve from PRODUCTION even if a draft exists",
+      "AC4c \u2014 Production rule MUST NOT bleed into Draft path (table isolation)",
+      "AC4d \u2014 Highest-priority draft rule wins when multiple drafts match"
+    ]
+  },
+  "skipped_acs": [
+    {"ac_id": "AC1", "reason": "test_type=e2e (UI Live Payload Constructor), out of fprtckt service-test scope"},
+    {"ac_id": "AC2", "reason": "test_type=e2e (UI editability), out of fprtckt service-test scope"},
+    {"ac_id": "AC5", "reason": "test_type=e2e (UI three-column comparison), out of fprtckt service-test scope"},
+    {"ac_id": "AC6", "reason": "needs_clarification=true ('100% match' undefined), blocked pending PM input"},
+    {"ac_id": "AC7", "reason": "test_type=e2e and needs_clarification=true (Tool Interface marked TBA), out of fprtckt service-test scope"}
+  ],
+  "model_metadata": {
+    "model": "mock",
+    "prompt_version": "step2-test-generator.v1",
+    "generated_at": "2026-05-08T00:00:00Z"
+  }
+}

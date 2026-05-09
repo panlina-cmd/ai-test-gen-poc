@@ -1,0 +1,86 @@
+{
+  "summary": "Pricing Sandbox: replace manual JSON simulator with auto-payload construction (from flightId) + dry-run simulation against draft pricing rules via fprtckt Simulation Flag.",
+  "extracted_acs": [
+    {
+      "id": "AC1",
+      "given": "A valid flightId exists in the live system",
+      "when": "User submits the flightId to the Live Payload Constructor",
+      "then": "System returns an auto-populated JSON payload containing fare, contexts, and supply data matching the live environment for that flight",
+      "confidence": 0.85,
+      "test_type": "e2e",
+      "reasoning": "Concrete behavior; 'matching live env' needs measurable definition",
+      "needs_clarification": false,
+      "clarification_question": null
+    },
+    {
+      "id": "AC2",
+      "given": "An auto-populated payload (per AC1)",
+      "when": "User edits fields and submits",
+      "then": "Edited values are accepted and used in the simulation request to fprtckt",
+      "confidence": 0.70,
+      "test_type": "e2e",
+      "reasoning": "UI behavior, clear intent",
+      "needs_clarification": false,
+      "clarification_question": null
+    },
+    {
+      "id": "AC3",
+      "given": "A pricing rule exists in the Production rule table; user has selected toggle = 'Live Rules'",
+      "when": "User submits a payload to fprtckt",
+      "then": "fprtckt looks up rules from the Production table (no Simulation Flag), returns price calculated using live rules",
+      "confidence": 0.90,
+      "test_type": "service_test",
+      "reasoning": "Direct fprtckt API behavior, fully testable at service-test layer",
+      "needs_clarification": false,
+      "clarification_question": null
+    },
+    {
+      "id": "AC4",
+      "given": "A draft pricing rule exists in the Unapproved table; user selects toggle = 'Draft Rules'",
+      "when": "User submits a payload to fprtckt with Simulation Flag = true",
+      "then": "fprtckt reads pricing rules from the Draft/Unapproved table (not Production), returns price calculated using draft rules",
+      "confidence": 0.95,
+      "test_type": "service_test",
+      "reasoning": "Core AC of this feature; testable directly at fprtckt API",
+      "needs_clarification": false,
+      "clarification_question": null
+    },
+    {
+      "id": "AC5",
+      "given": "A flight where Live and Draft rules produce different prices",
+      "when": "User runs both Live and Draft simulations on the same payload",
+      "then": "UI displays a three-column comparison: Live result, Draft result, and Delta (price + margin difference)",
+      "confidence": 0.75,
+      "test_type": "e2e",
+      "reasoning": "UI behavior; delta formula not specified",
+      "needs_clarification": false,
+      "clarification_question": null
+    },
+    {
+      "id": "AC6",
+      "given": "The same flightId used in both Live Payload Constructor and an actual end-user search",
+      "when": "Both flows send a payload to fprtckt",
+      "then": "The two payloads are 100% identical",
+      "confidence": 0.55,
+      "test_type": "e2e",
+      "reasoning": "PRD says '100% match' but does not define: byte-level? key-fields-only? what tolerance?",
+      "needs_clarification": true,
+      "clarification_question": "How is '100% match' measured? Byte-level equality, or only specific fields (flightId, fare, supply context)? What tolerance is acceptable on numeric fields?"
+    },
+    {
+      "id": "AC7",
+      "given": "A draft pricing rule exists",
+      "when": "User runs Search Simulation against draft rules",
+      "then": "Search results display prices computed from draft rules",
+      "confidence": 0.60,
+      "test_type": "e2e",
+      "reasoning": "PRD section 'Tool Interface and User Journey: TBA' — no concrete UX spec yet",
+      "needs_clarification": true,
+      "clarification_question": "Tool Interface and User Journey is marked TBA in the PRD. Need: (1) Where in the Search UI does the toggle live? (2) What does the result panel look like? (3) How does the user know they're viewing draft prices vs live?"
+    }
+  ],
+  "warnings": [
+    "AC6: '100% match' lacks measurable definition",
+    "AC7: 'Tool Interface and User Journey: TBA' — no UX spec"
+  ]
+}

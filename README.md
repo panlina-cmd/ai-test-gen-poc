@@ -11,7 +11,7 @@ Lark Task ──poll/event──▶ Test Gen Service ──▶ GitHub Draft PR �
 
 > Read these in order:
 > 1. **[`docs/EXEC-SUMMARY.md`](docs/EXEC-SUMMARY.md)** — one-pager (5-min read)
-> 2. **[`docs/AI-Testing-Technical-Design.md`](docs/AI-Testing-Technical-Design.md) §0 + §11.5** — Executive Summary & Decision Points
+> 2. **[`docs/AI-Testing-Technical-Design.md`](docs/AI-Testing-Technical-Design.md) §0 + §6.2** — Executive Summary & Decision Points
 > 3. **[`docs/DEMO-SCRIPT.md`](docs/DEMO-SCRIPT.md)** — 25-min walkthrough script
 > 4. **[Draft PR #1573](https://github.com/traveloka/fpr-fprtckt/pull/1573)** — the actual output
 
@@ -26,7 +26,7 @@ Lark Task ──poll/event──▶ Test Gen Service ──▶ GitHub Draft PR �
 | AI testing market CAGR 2024 → 2034 | **27.5%** ($57B → $653B) |
 | % of testers globally already using AI test gen | **~40%** (Avo 2026) |
 
-We're choosing **build-our-own** for Stage 1A (see design doc §9.3) because tests must live in our repos, plug into Meegle/Lark/GitHub Enterprise natively, and stay LLM-agnostic — none of which the vendor SaaS tools (testRigor / Mabl / Functionize) do.
+We're choosing **build-our-own** for Stage 1A (see design doc §C.2) because tests must live in our repos, plug into Meegle/Lark/GitHub Enterprise natively, and stay LLM-agnostic — none of which the vendor SaaS tools (testRigor / Mabl / Functionize) do.
 
 ## Why Lark Task as the trigger
 
@@ -66,14 +66,116 @@ ai-test-gen-poc/
 │       ├── routeNSign.feature
 │       └── data/                 # 8 JSON fixtures
 └── tools/test_gen/
-    ├── poc.py                    # main script: Lark task → branch + commit
+    ├── service.py                # FastAPI app + 6 endpoints (NEW)
+    ├── lark_docs.py              # Lark Docs/Wiki adapter (NEW)
+    ├── ac_extractor.py           # Step 1 AC extraction (NEW)
+    ├── test_generator.py         # Step 2 Karate generation (NEW)
+    ├── refine_engine.py          # /refine with ADD/PATCH/DELETE ops (NEW)
+    ├── quality_filter.py         # syntax / logic / dedup filter (NEW)
+    ├── few_shot.py               # in-repo example selector (NEW)
+    ├── state_store.py            # SQLite-backed run state (NEW)
+    ├── github_client.py          # PyGithub wrapper + mock backend (NEW)
+    ├── llm.py                    # GenAI gateway client + mock mode (NEW)
+    ├── poc.py                    # legacy single-shot CLI (kept)
     ├── smoke_llm.py              # health check for the LLM gateway
     ├── handoff.sh                # one-shot interactive runner
+    ├── requirements.txt          # FastAPI, uvicorn, sklearn, pygithub, …
+    ├── fixtures/                 # canned LLM responses for offline E2E
+    │   ├── pricing-sandbox-prd.txt
+    │   ├── mock-extract.json     # Step 1 mock
+    │   ├── mock-generate.json    # Step 2 mock
+    │   └── mock-refine.json      # /refine mock
     └── prompts/
-        └── stage1a-lark-task.j2  # prompt template
+        ├── step1-ac-extractor.j2
+        ├── step2-test-generator.j2
+        ├── refine.j2
+        └── stage1a-lark-task.j2  # legacy prompt
 ```
 
-## Quickstart
+## FastAPI service (Stage 1A, focused-design)
+
+The single-shot `poc.py` CLI has been promoted to a 6-endpoint FastAPI
+service that the upcoming Lark Bot calls into. See **[`docs/API.md`](docs/API.md)**
+for the full request/response contract, state machine, and error codes.
+
+```
+POST   /v1/runs                 → extract ACs from a Lark PRD
+POST   /v1/runs/{id}/retry      → re-run Step 1 (replace ACs)
+POST   /v1/runs/{id}/confirm    → run Step 2, filter, open Draft PR
+POST   /v1/runs/{id}/refine     → apply reviewer feedback (capped at 10/run)
+POST   /v1/runs/{id}/finalize   → convert Draft PR to Ready
+GET    /v1/runs/{id}            → full state snapshot
+```
+
+### Start the service
+
+```bash
+# install once
+.venv/bin/pip install -r tools/test_gen/requirements.txt
+
+# fully-offline mock mode — no creds, no network, useful for demos + tests
+POC_FAKE_LLM=1 POC_FAKE_GITHUB=1 POC_USE_FIXTURE_PRD=1 \
+    .venv/bin/uvicorn tools.test_gen.service:app --reload --port 8088
+```
+
+### Run the test suite
+
+```bash
+.venv/bin/python -m pytest tests/ -v
+```
+
+The suite covers Step 1 extraction, all 3 quality-filter layers, the
+refine engine's operation grammar, and a full E2E walk through all 6
+endpoints in mock mode.
+
+### Key environment variables
+
+| Var | Purpose |
+| --- | --- |
+| `POC_FAKE_LLM=1`        | Canned LLM responses (`fixtures/mock-*.json`) |
+| `POC_FAKE_GITHUB=1`     | In-memory PR backend (no real GitHub call)     |
+| `POC_USE_FIXTURE_PRD=1` | Read PRD from `fixtures/pricing-sandbox-prd.txt` |
+| `POC_FAKE_LARK_IM=1`    | Bot replies go to `tests/_lark_outbox.jsonl` instead of Lark |
+| `POC_REFINE_CAP`        | Refine cap per run (default 10)                |
+| `POC_DEDUP_THRESHOLD`   | Dedup cosine threshold (default 0.85)          |
+| `LLM_API_KEY` / `LLM_MODEL` | GenAI gateway creds                       |
+| `LARK_APP_ID` / `LARK_APP_SECRET` | Lark creds                          |
+| `LARK_BOT_OPEN_ID`      | Bot's own open_id (for group `@-mention` filtering) |
+| `LARK_VERIFICATION_TOKEN` | URL-verification token from Lark Open Platform |
+| `LARK_ENCRYPT_KEY`      | Optional event-payload encrypt key             |
+| `GITHUB_TOKEN`          | GitHub creds                                  |
+
+See `.env.example` for the full set with comments.
+
+## Lark Bot front-end (Phase 1)
+
+The same FastAPI process exposes `POST /lark/events`, the callback for the
+`im.message.receive_v1` event subscription. PMs / devs drive the entire
+pipeline by @-mentioning the bot in any chat thread:
+
+```
+@AI Test Gen Bot extract https://traveloka.sg.larksuite.com/wiki/<token>
+@AI Test Gen Bot confirm
+@AI Test Gen Bot refine AC4 should also cover the no-draft case
+@AI Test Gen Bot finalize
+```
+
+The bot module (`tools/test_gen/lark_bot.py`) verifies the request, parses the
+command, calls the corresponding `_create_run` / `_confirm_run` / … helper
+in-process, formats a markdown reply, and posts it back via the Lark IM API
+(`tools/test_gen/lark_im.py`). One Lark thread holds at most one active run;
+`@testgen reset` releases the slot.
+
+Setup walkthrough (Lark App config, scopes, env vars, smoke test):
+**[`docs/BOT_SETUP.md`](docs/BOT_SETUP.md)**.
+
+## Deployment
+
+- Local + cloudflared tunnel: see `BOT_SETUP.md` §10
+- AWS ECS Fargate: see `deploy/aws-setup.md` for one-time setup, `docs/RUNBOOK.md` for daily ops
+- CI/CD: `.github/workflows/deploy-ecs.yml` builds on every PR and deploys on push to `main`
+
+## Quickstart (legacy CLI path)
 
 ```bash
 # 1. Install deps

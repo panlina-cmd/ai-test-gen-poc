@@ -16,3 +16,8 @@ venv/
 # generated artifacts (kept in target repos, not here)
 generated/
 *.log
+
+# FastAPI service runtime state (SQLite)
+tools/test_gen/state.db
+tools/test_gen/state.db-journal
+.pytest_cache/

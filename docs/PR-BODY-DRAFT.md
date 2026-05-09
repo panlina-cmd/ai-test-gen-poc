@@ -27,7 +27,7 @@ service-test/src/test/java/fprtckt/ai-generated/req-t291051/
 └── data/                          (8 JSON request fixtures)
 ```
 
-## Review checklist (test-master skill §6)
+## Review checklist (test-master rubric — design doc §5.1)
 
 - [ ] Each AC has ≥1 corresponding Scenario
 - [ ] Each negative case has ≥1 Scenario

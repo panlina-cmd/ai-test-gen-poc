@@ -1,7 +1,7 @@
 # POC Run Log — Lark Task t291051
 
 Live trace of one end-to-end iteration of the AI Test Gen POC against a real
-Lark task. Captured as evidence of the §1A.7 flow described in the design doc.
+Lark task. Captured as evidence of the §1A.5 flow described in the design doc.
 
 ## Inputs
 

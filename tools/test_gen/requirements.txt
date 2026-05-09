@@ -1,0 +1,10 @@
+fastapi>=0.110,<0.116
+uvicorn>=0.27,<0.35
+httpx>=0.27,<0.29
+pyyaml>=6.0
+jinja2>=3.1
+pygithub>=2.3,<3
+scikit-learn>=1.4
+pydantic>=2.5,<3
+pytest>=8.0
+ruff>=0.4

@@ -1,0 +1,47 @@
+# Keep the build context lean — only the code uvicorn actually serves
+# should land in the image. Anything below is excluded from `docker build`.
+
+# VCS + IDE
+.git
+.gitignore
+.idea
+.vscode
+
+# Python toolchain
+.venv
+venv
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+*.egg-info
+.pytest_cache
+.ruff_cache
+.mypy_cache
+
+# Tests + dev fixtures (the runtime image doesn't need them)
+tests/
+tests/_lark_outbox.jsonl
+
+# Reference repo layout, only used for local exploration
+service-test/
+
+# Docs + deployment metadata (kept in the repo, not the image)
+docs/
+deploy/
+.github/
+README.md
+copilot-instructions.md
+
+# Local SQLite state — must never bake into the image
+*.db
+*.db-journal
+tools/test_gen/state.db
+tools/test_gen/state.db-journal
+
+# Misc
+.DS_Store
+.env
+.envrc
+*.log
+node_modules/

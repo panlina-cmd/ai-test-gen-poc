@@ -13,7 +13,7 @@
   2. [Lark task t291051](https://applink.larksuite.com/client/todo/detail?guid=b08d81ca-1a06-4eb0-af52-ab620a925648&suite_entity_num=t291051) — show the description got patched with PR link
   3. [Draft PR #1573](https://github.com/traveloka/fpr-fprtckt/pull/1573) — files changed view
   4. [POC repo](https://github.com/panlina-cmd/ai-test-gen-poc) — `docs/` folder
-- [ ] Open `AI-Testing-Technical-Design.md` §0 (Exec Summary) and §11.5 (Decision Points) bookmarked
+- [ ] Open `AI-Testing-Technical-Design.md` §0 (Exec Summary) and §6.2 (Decision Points) bookmarked
 - [ ] Have `domain-context.yaml` and `prompts/stage1a-lark-task.j2` ready to show if leader asks "how does the LLM know our domain?"
 - [ ] Slack/Lark messages muted
 
@@ -38,7 +38,7 @@ Show §1 (Problem Statement) — keep it to the table:
 
 > "The deepest one is requirements disconnected from tests. We write tests *after* the code, so we never measure whether the code actually meets the AC. Our AC coverage today is zero by definition."
 
-Show §2.1 — **Code-Driven vs Requirement-Driven** (the contrast box).
+Show §3.1 — **Code-Driven vs Requirement-Driven** (the contrast box).
 
 > "This is the philosophical shift. Same as TDD vs writing tests after, but at the feature level. Academic SOTA — APITestGenie 2026 — gets 89% valid test generation from requirements + API spec. We're not pioneering, we're catching up."
 
@@ -46,7 +46,7 @@ Show §2.1 — **Code-Driven vs Requirement-Driven** (the contrast box).
 
 ### 4:00 – 6:00 · The Framework (1 minute, no deep dive)
 
-Show §2.3 architecture picture (4 stages × 2 paths each). Don't read it.
+Show §3.3 architecture picture (4 stages × 2 paths each). Don't read it.
 
 > "Four stages: Requirement, Development, Release, Production. Each stage has a generation path and a runtime path. They're complementary — you can roll any combination. Today's POC is **only Stage 1A**, the requirement → test path. We can also flip on Stage 2B — Copilot regression for legacy code — in parallel without conflict."
 
@@ -88,15 +88,15 @@ This is the meat. Show artifacts in order:
 
 ### 14:00 – 18:00 · Industry Positioning (4 minutes)
 
-Open §9 of the design doc.
+Open §2 (Industry Validation) of the design doc.
 
-**§9.1 case studies (1 min)** — let the table speak. Highlight Trusted Shops -90% and B2B SaaS -98%.
+**§2 case studies (1 min)** — let the table speak. Highlight Trusted Shops -90% and B2B SaaS -98%.
 
-**§9.3 tool comparison (2 min)** — the build-vs-buy table. Read out the "Where it fits us" column.
+**§C.2 tool comparison (2 min)** — the build-vs-buy table. Read out the "Where it fits us" column.
 
 > "Three reasons we keep Stage 1A custom and not buy testRigor or Mabl: (1) tests stay in our repos, refactorable; (2) we're already integrated with Meegle + Lark + GitHub Enterprise — the glue is half the value; (3) LLM swap-ability — we're not betting on one vendor's model. We're not against vendor tools — Applitools for visual, Mabl for frontend E2E remain on the table for Phase 3."
 
-**§9.4 (1 min)** — Gartner capabilities (agentic, self-healing, explainability, TRiSM). Map each to our framework.
+**§C.3 (1 min)** — Gartner capabilities (agentic, self-healing, explainability, TRiSM). Map each to our framework.
 
 > "Every Gartner-required capability has a concrete artifact in our framework today, not a roadmap promise."
 
@@ -104,7 +104,7 @@ Open §9 of the design doc.
 
 ### 18:00 – 22:00 · The Ask (4 minutes)
 
-Open `EXEC-SUMMARY.md` "The Ask" table + §11.5 of the design doc.
+Open `EXEC-SUMMARY.md` "The Ask" table + §6.2 of the design doc.
 
 > "Five things I need:
 > 1. Phase 1 greenlight — flight-pricing, 3 requirements, 1 month.
@@ -113,7 +113,7 @@ Open `EXEC-SUMMARY.md` "The Ask" table + §11.5 of the design doc.
 > 4. $50/day LLM budget cap, ~$1.5K/month.
 > 5. Approve parallel Stage 2B activation — Copilot license is already there.
 >
-> Three decisions I want your read on (D1, D2, D4, D6 in §11.5): pilot scope, trigger source, Stage 2B parallel rollout, and when we flip the Acceptance Gate from warn to blocking."
+> Three decisions I want your read on (D1, D2, D4, D6 in §6.2): pilot scope, trigger source, Stage 2B parallel rollout, and when we flip the Acceptance Gate from warn to blocking."
 
 Pause. Let leader respond.
 
@@ -158,7 +158,7 @@ A: Three KPIs:
 - Time from "AC frozen" to "tests in main" reduced ≥50%
 
 **Q: What about competitor evaluation? Did you benchmark against testRigor?**
-A: Not yet — that's D8 in §11.5. I'd recommend a single-requirement bake-off in Phase 2 if you want hard ROI numbers. Cost is ~1 engineering week.
+A: Not yet — that's D8 in §6.2. I'd recommend a single-requirement bake-off in Phase 2 if you want hard ROI numbers. Cost is ~1 engineering week.
 
 ---
 

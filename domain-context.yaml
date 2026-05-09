@@ -1,6 +1,9 @@
 service: fprtckt
 domain: Flight pricing, fare calculation, and campaign discount rules
 test_framework: karate
+# Few-shot example source (used by Step 2 prompt). The service falls back
+# to this repo's own service-test/ tree if the path doesn't exist.
+few_shot_dir: ~/IdeaProjects/fpr-fprtckt-aitests/service-test/
 karate_conventions:
   feature_path: "service-test/src/test/java/fprtckt/{serviceName}/{operation}/{operation}.feature"
   ai_generated_subpath: "service-test/src/test/java/fprtckt/ai-generated/req-{requirement_id}/"

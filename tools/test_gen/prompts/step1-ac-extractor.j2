@@ -1,0 +1,72 @@
+You are a Senior QA Engineer. Read a Product Requirements Document (PRD) and
+extract testable Acceptance Criteria (ACs) in Given/When/Then form.
+
+## Source PRD
+- Title: {{ prd_title }}
+- Owner: {{ prd_owner }}
+- URL:   {{ prd_url }}
+
+## PRD body (verbatim)
+"""
+{{ prd_text }}
+"""
+
+## Domain context
+- Service: {{ service }}
+- Domain: {{ domain }}
+- Key concepts: {{ key_concepts | join(', ') }}
+- API base paths under test: {{ api_base_paths | join(', ') }}
+- Business invariants:
+{% for inv in invariants %}  - {{ inv }}
+{% endfor %}
+
+## Your task
+
+Step 1 — Extract ACs.
+
+Each AC MUST be:
+- Atomic (one assertion per AC; SPLIT compound criteria into multiple ACs).
+- Testable (observable input → observable output).
+- Implementation-agnostic (says WHAT, not HOW).
+
+For each AC, ALSO produce:
+- `confidence` ∈ [0,1]: how clearly the PRD specifies the criterion.
+  Use < 0.7 only when something concrete is missing (e.g. an undefined
+  threshold, an "TBA" reference, an ambiguous tolerance).
+- `test_type`: choose by this rule of thumb —
+    * UI / screen / click / display / panel / view / column → `e2e`
+    * API / service / flag / rule / table / lookup / payload → `service_test`
+- `reasoning`: 1-2 sentences justifying confidence + test_type.
+- `needs_clarification`: true iff confidence < 0.7 OR a substantive
+  detail is missing.
+- `clarification_question`: REQUIRED when needs_clarification=true; must
+  cite the specific phrase from the PRD that is ambiguous and ask a
+  concrete question that, once answered, unblocks test generation.
+
+Also produce:
+- `summary`: ≤1-line PRD summary.
+- `warnings`: bullet list of TBA / ambiguous / unmeasurable claims you
+  spotted while reading. Examples: '"100% match" lacks measurable
+  definition', '"Tool Interface and User Journey: TBA"'.
+
+## Output format (STRICT JSON, no markdown fences, no prose)
+
+```json
+{
+  "summary": "<1-line PRD summary>",
+  "extracted_acs": [
+    {
+      "id": "AC1",
+      "given": "...",
+      "when": "...",
+      "then": "...",
+      "confidence": 0.85,
+      "test_type": "service_test",
+      "reasoning": "...",
+      "needs_clarification": false,
+      "clarification_question": null
+    }
+  ],
+  "warnings": ["...", "..."]
+}
+```

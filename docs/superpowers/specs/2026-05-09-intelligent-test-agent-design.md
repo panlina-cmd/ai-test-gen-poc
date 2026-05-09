@@ -40,13 +40,29 @@
 > 4. **Workflow 3 - Scheduled Scan** — 定期扫描流程
 > 5. **Evolution Path** — Phase A → B 演进路线
 
-**三层架构：**
+**四层架构：**
 
 | 层 | 职责 | 组件 |
 |----|------|------|
 | **触发层** | 接收外部事件，路由到编排层 | Lark Bot (PM需求), GitHub Webhook (Dev PR), Cron (定期扫描) |
 | **编排层** | 状态机 + 流程路由 | Run Manager: 需求驱动 / PR驱动 / 扫描驱动 三种流程 |
 | **Agent层** | 独立可复用的AI能力单元 | Code Analyzer, AC Extractor, Test Generator, Quality Filter |
+| **存储层** | 持久化状态、缓存、产物 | Run State DB, Code Index Cache, Test Artifact Store, Coverage Report Store |
+
+### 存储层详细设计
+
+| 存储 | 类型 | 存储内容 | 生命周期 |
+|------|------|----------|----------|
+| **Run State DB** | SQLite (EFS-backed) | Run状态机数据：`run_id`, `status`, `trigger_type`, AC版本历史(`acs_versions`), PR信息, refine历史, filter报告, AC-to-scenario映射 | 永久保留，按`run_id`索引 |
+| **Code Index Cache** | SQLite / JSON文件 | Code Analyzer产出：API endpoint列表, Controller→Service调用链, 现有.feature文件scenario映射, 覆盖率数据(JaCoCo) | 每次分析刷新，保留最近N次快照用于diff |
+| **Test Artifact Store** | 文件系统 (Git repo) | 生成的Karate .feature文件, karate-config变更, 测试数据fixtures | 通过Git PR管理，merge后永久 |
+| **Coverage Report Store** | SQLite / JSON文件 | 定期扫描的覆盖率报告：API覆盖率%, 分支覆盖率%, gap列表, 趋势数据(周级别) | 保留最近52周用于趋势分析 |
+| **PRD-Code Mapping** | SQLite表 | Lark文档URL ↔ 代码模块映射, AC ↔ API endpoint关联, PR ↔ PRD关联 | 随Run更新，支持双向查询 |
+| **LLM Prompt Cache** | Redis / 内存 | 重复prompt的LLM响应缓存(按content hash), token用量统计 | TTL 24h，减少重复调用成本 |
+
+**存储演进路径：**
+- **Phase A**：SQLite单文件 + EFS挂载（现有方案），适合单实例部署
+- **Phase B**：迁移到PostgreSQL + S3，支持多Agent并发读写和持久化大文件
 
 ### Design Principles
 
