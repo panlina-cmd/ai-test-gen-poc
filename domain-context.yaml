@@ -63,8 +63,11 @@ prompt_hints: |
 
 code_paths:
   repo_root: ~/IdeaProjects/fpr-fprtckt
-  controllers_glob: "fpc-*/src/main/java/**/*Controller.java"
-  api_interfaces_glob: "fpc-*/src/main/java/**/*Api.java"
+  controllers_glob:
+    - "fpc-*/src/main/java/**/*Controller.java"
+    - "sdk/fpc-*-api/src/main/java/**/*Controller.java"
+  api_interfaces_glob:
+    - "sdk/fpc-*-api/src/main/java/**/*Api.java"
   feature_tests_glob: "service-test/src/test/java/**/*.feature"
   mapping_annotations:
     - "@RequestMapping"

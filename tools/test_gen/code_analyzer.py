@@ -24,13 +24,16 @@ class CodeAnalyzer:
             repo_path: Path to the Java repository root
             domain_context: Configuration dict containing code_paths settings
         """
-        self.repo_path = Path(repo_path)
+        self.repo_path = Path(repo_path).expanduser()
         code_paths = domain_context.get("code_paths", {})
         
-        # Extract glob patterns with defaults
-        self.api_interfaces_glob = code_paths.get("api_interfaces_glob", "**/*Api.java")
-        self.controllers_glob = code_paths.get("controllers_glob", "**/*Controller.java")
-        self.feature_tests_glob = code_paths.get("feature_tests_glob", "service-test/**/*.feature")
+        # Extract glob patterns with defaults (support both string and list)
+        api_globs = code_paths.get("api_interfaces_glob", "**/*Api.java")
+        self.api_interfaces_globs = api_globs if isinstance(api_globs, list) else [api_globs]
+        ctrl_globs = code_paths.get("controllers_glob", "**/*Controller.java")
+        self.controllers_globs = ctrl_globs if isinstance(ctrl_globs, list) else [ctrl_globs]
+        feat_globs = code_paths.get("feature_tests_glob", "service-test/**/*.feature")
+        self.feature_tests_globs = feat_globs if isinstance(feat_globs, list) else [feat_globs]
         
         # Mapping annotations to look for
         self.mapping_annotations = code_paths.get("mapping_annotations", [
@@ -53,7 +56,7 @@ class CodeAnalyzer:
         seen = set()  # Track (path, method) tuples for deduplication
         
         # Scan both API interfaces and controllers
-        for glob_pattern in [self.api_interfaces_glob, self.controllers_glob]:
+        for glob_pattern in self.api_interfaces_globs + self.controllers_globs:
             for java_file in sorted(self.repo_path.glob(glob_pattern)):
                 file_apis = self._extract_apis_from_file(java_file)
                 for api in file_apis:
@@ -95,8 +98,10 @@ class CodeAnalyzer:
             http_method = annotation.replace("@", "").replace("Mapping", "").upper()
             
             # Find all occurrences of this annotation
-            pattern = rf'{re.escape(annotation)}\s*\(\s*"([^"]+)"\s*\)'
-            for match in re.finditer(pattern, content):
+            # Support both: @PostMapping("/path") and @PostMapping(path = "/path", ...)
+            # Use re.DOTALL to handle multi-line annotations
+            pattern = rf'{re.escape(annotation)}\s*\(\s*(?:(?:value|path)\s*=\s*)?"([^"]+)"'
+            for match in re.finditer(pattern, content, re.DOTALL):
                 sub_path = match.group(1)
                 
                 # Find the method name on the next non-empty line after the annotation
@@ -127,8 +132,8 @@ class CodeAnalyzer:
             Base path string (e.g., "/api/pricing") or empty string if not found
         """
         # Look for @RequestMapping at class level (before any method definitions)
-        # Pattern: @RequestMapping("/path")
-        pattern = r'@RequestMapping\s*\(\s*"([^"]+)"\s*\)'
+        # Pattern: @RequestMapping("/path") or @RequestMapping(value="/path") or @RequestMapping(path="/path")
+        pattern = r'@RequestMapping\s*\(\s*(?:(?:value|path)\s*=\s*)?"([^"]+)"'
         match = re.search(pattern, content)
         if match:
             return match.group(1)
@@ -217,84 +222,123 @@ class CodeAnalyzer:
         all_scenarios = []
         
         # Find all .feature files
-        for feature_file in sorted(self.repo_path.glob(self.feature_tests_glob)):
-            scenarios = self._parse_feature_file(feature_file)
-            all_scenarios.extend(scenarios)
+        for glob_pattern in self.feature_tests_globs:
+            for feature_file in sorted(self.repo_path.glob(glob_pattern)):
+                scenarios = self._parse_feature_file(feature_file)
+                all_scenarios.extend(scenarios)
         
         return all_scenarios
 
     def _parse_feature_file(self, feature_file: Path) -> list[dict[str, Any]]:
         """Parse a single Karate .feature file.
 
+        Uses two-pass approach:
+        1. First pass: collect API paths from @ignore (reusable) scenarios
+        2. Second pass: for non-@ignore scenarios, extract direct paths or resolve
+           via call read('reusable.feature@scenarioName=...') references
+
         Args:
             feature_file: Path to .feature file
 
         Returns:
-            List of scenario dicts
+            List of scenario dicts (only non-@ignore scenarios)
         """
         try:
             content = feature_file.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError):
             return []
-        
-        scenarios = []
+
         lines = content.split("\n")
-        
+
+        # ── Pass 1: collect (path, method) from @ignore scenarios ──
+        reusable_map: dict[str, tuple[str | None, str | None]] = {}
+        self._collect_reusable_scenarios(lines, feature_file, reusable_map)
+
+        # Also load reusable maps from sibling reusable*.feature files
+        parent_dir = feature_file.parent
+        for sibling in parent_dir.glob("reusable*.feature"):
+            if sibling == feature_file:
+                continue
+            try:
+                sib_lines = sibling.read_text(encoding="utf-8").split("\n")
+                self._collect_reusable_scenarios(sib_lines, sibling, reusable_map)
+            except (OSError, UnicodeDecodeError):
+                pass
+
+        # ── Pass 2: build scenario list for non-@ignore scenarios ──
+        scenarios = []
         i = 0
         while i < len(lines):
             line = lines[i].strip()
-            
-            # Look for Scenario: keyword
+
             if line.startswith("Scenario:"):
-                # Extract scenario name
                 scenario_name = line[len("Scenario:"):].strip()
-                
-                # Look back for tags (lines starting with @)
+
                 tags = []
                 j = i - 1
                 while j >= 0 and lines[j].strip().startswith("@"):
-                    tag_line = lines[j].strip()
-                    # Split multiple tags on same line
-                    for tag in tag_line.split():
+                    for tag in lines[j].strip().split():
                         if tag.startswith("@"):
                             tags.append(tag)
                     j -= 1
-                
-                # Skip scenarios with @ignore tag (reusable helpers)
+
                 if "@ignore" in tags:
                     i += 1
                     continue
-                
-                # Extract API path and method from scenario body
+
                 api_path = None
                 method = None
-                
-                # Look ahead in the scenario block until next Scenario: or end of file
+                called_reusable_key = None
+
                 k = i + 1
                 while k < len(lines):
                     body_line = lines[k].strip()
-                    
-                    # Stop at next Scenario: or Feature:
+
                     if body_line.startswith("Scenario:") or body_line.startswith("Feature:"):
                         break
-                    
-                    # Extract path from "Given path '/api/...'" or "path '/api/...'"
-                    if "path " in body_line and "'" in body_line:
-                        # Match: path '/api/pricing/calculate' or Given path '/api/...'
+
+                    # Direct path extraction
+                    if not api_path and "path " in body_line and "'" in body_line:
                         path_match = re.search(r"path\s+'([^']+)'", body_line)
                         if path_match:
                             api_path = path_match.group(1)
-                    
-                    # Extract method from "When method POST" or "method POST"
-                    if "method " in body_line:
-                        # Match: method POST or When method POST
+
+                    # Inline URL: fprtckt.host + '/pricing/...'
+                    if not api_path and "host" in body_line and "'" in body_line:
+                        url_match = re.search(r"host\s*\+\s*'([^']+)'", body_line)
+                        if url_match:
+                            api_path = url_match.group(1)
+
+                    # Direct method extraction
+                    if not method and "method " in body_line:
                         method_match = re.search(r"method\s+(\w+)", body_line)
                         if method_match:
                             method = method_match.group(1).upper()
-                    
+
+                    # Resolve via call read('file@scenarioName=xxx')
+                    if not api_path and "call read(" in body_line:
+                        ref_match = re.search(
+                            r"call\s+read\(\s*'([^']+\.feature)(?:@scenarioName=([^']+))?'\s*\)",
+                            body_line,
+                        )
+                        if ref_match:
+                            ref_file = ref_match.group(1)
+                            ref_scenario = ref_match.group(2)
+                            # Build lookup key
+                            if ref_file.startswith("../"):
+                                ref_path = (parent_dir / ref_file).resolve()
+                            else:
+                                ref_path = (parent_dir / ref_file).resolve()
+                            key = f"{ref_path}::{ref_scenario}" if ref_scenario else str(ref_path)
+                            if key in reusable_map:
+                                rpath, rmethod = reusable_map[key]
+                                if rpath:
+                                    api_path = api_path or rpath
+                                if rmethod:
+                                    method = method or rmethod
+
                     k += 1
-                
-                # Only add scenario if we found both path and method
+
                 if api_path and method:
                     scenarios.append({
                         "name": scenario_name,
@@ -303,10 +347,73 @@ class CodeAnalyzer:
                         "api_path": api_path,
                         "method": method,
                     })
-            
+
             i += 1
-        
+
         return scenarios
+
+    def _collect_reusable_scenarios(
+        self,
+        lines: list[str],
+        feature_file: Path,
+        reusable_map: dict[str, tuple[str | None, str | None]],
+    ) -> None:
+        """Collect API path/method from @ignore scenarios into reusable_map.
+
+        Keys are "{resolved_file_path}::{scenario_name}" for named scenarios,
+        or just "{resolved_file_path}" for unnamed.
+        """
+        resolved = str(feature_file.resolve())
+        i = 0
+        while i < len(lines):
+            line = lines[i].strip()
+            if line.startswith("Scenario:"):
+                scenario_name = line[len("Scenario:"):].strip()
+                tags = []
+                j = i - 1
+                while j >= 0 and lines[j].strip().startswith("@"):
+                    for tag in lines[j].strip().split():
+                        if tag.startswith("@"):
+                            tags.append(tag)
+                    j -= 1
+
+                if "@ignore" not in tags:
+                    i += 1
+                    continue
+
+                api_path = None
+                method = None
+                k = i + 1
+                while k < len(lines):
+                    body_line = lines[k].strip()
+                    if body_line.startswith("Scenario:") or body_line.startswith("Feature:"):
+                        break
+                    if not api_path and "path " in body_line and "'" in body_line:
+                        m = re.search(r"path\s+'([^']+)'", body_line)
+                        if m:
+                            api_path = m.group(1)
+                    if not api_path and "host" in body_line and "'" in body_line:
+                        m = re.search(r"host\s*\+\s*'([^']+)'", body_line)
+                        if m:
+                            api_path = m.group(1)
+                    if not method and "method " in body_line:
+                        m = re.search(r"method\s+(\w+)", body_line)
+                        if m:
+                            method = m.group(1).upper()
+                    k += 1
+
+                key = f"{resolved}::{scenario_name}"
+                reusable_map[key] = (api_path, method)
+                # Also store by @scenarioName tag for Karate call resolution
+                for tag in tags:
+                    if tag.startswith("@scenarioName="):
+                        tag_name = tag[len("@scenarioName="):]
+                        reusable_map[f"{resolved}::{tag_name}"] = (api_path, method)
+                # Also store without scenario name for simple lookups
+                if resolved not in reusable_map:
+                    reusable_map[resolved] = (api_path, method)
+
+            i += 1
 
     def generate_gap_report(self) -> dict[str, Any]:
         """Combine API discovery + coverage mapping into a gap report.
