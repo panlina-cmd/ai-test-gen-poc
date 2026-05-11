@@ -120,3 +120,51 @@ class TestCoverageMapping:
         for c in coverage:
             all_scenario_names.extend(s["name"] for s in c["scenarios"])
         assert "Assert calculate returns 200" not in all_scenario_names
+
+
+class TestGapReport:
+    def _make_analyzer(self):
+        return CodeAnalyzer(
+            repo_path=str(MOCK_REPO),
+            domain_context={"code_paths": {
+                "api_interfaces_glob": "fpc-*/src/main/java/**/*Api.java",
+                "controllers_glob": "fpc-*/src/main/java/**/*Controller.java",
+                "feature_tests_glob": "service-test/**/*.feature",
+                "mapping_annotations": [
+                    "@RequestMapping", "@PostMapping", "@GetMapping",
+                    "@PutMapping", "@DeleteMapping", "@PatchMapping",
+                ],
+            }},
+        )
+
+    def test_gap_report_structure(self):
+        analyzer = self._make_analyzer()
+        report = analyzer.generate_gap_report()
+        assert "total_apis" in report
+        assert "tested_apis" in report
+        assert "untested_apis" in report
+        assert "overall_coverage" in report
+        assert "gaps" in report
+        assert isinstance(report["gaps"], list)
+
+    def test_identifies_untested_apis(self):
+        analyzer = self._make_analyzer()
+        report = analyzer.generate_gap_report()
+        gap_paths = {g["path"] for g in report["gaps"]}
+        assert "/api/pricing/campaign/apply" in gap_paths
+        assert "/api/pricing/rules" in gap_paths
+        assert "/api/pricing/cache/{key}" in gap_paths
+
+    def test_tested_api_not_in_gaps(self):
+        analyzer = self._make_analyzer()
+        report = analyzer.generate_gap_report()
+        gap_paths = {g["path"] for g in report["gaps"]}
+        assert "/api/pricing/calculate" not in gap_paths
+
+    def test_coverage_percentage(self):
+        analyzer = self._make_analyzer()
+        report = analyzer.generate_gap_report()
+        assert report["total_apis"] == 4
+        assert report["tested_apis"] == 1
+        assert report["untested_apis"] == 3
+        assert report["overall_coverage"] == "25%"

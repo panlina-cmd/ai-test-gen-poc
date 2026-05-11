@@ -6,9 +6,12 @@ annotations (@PostMapping, @GetMapping, etc.) to build full API paths.
 """
 from __future__ import annotations
 
+import logging
 import re
 from pathlib import Path
 from typing import Any
+
+log = logging.getLogger(__name__)
 
 
 class CodeAnalyzer:
@@ -304,3 +307,67 @@ class CodeAnalyzer:
             i += 1
         
         return scenarios
+
+    def generate_gap_report(self) -> dict[str, Any]:
+        """Combine API discovery + coverage mapping into a gap report.
+
+        Returns:
+            total_apis: number of discovered API endpoints
+            tested_apis: number of APIs with at least one test scenario
+            untested_apis: number of APIs with zero test coverage
+            overall_coverage: percentage string (e.g. "75%")
+            gaps: list of untested APIs with priority info
+            tested: list of tested APIs with scenario counts
+        """
+        apis = self.discover_apis()
+        coverage = self.map_coverage()
+
+        # Build lookup of tested API paths
+        tested_paths: dict[str, dict[str, Any]] = {}
+        for c in coverage:
+            tested_paths[c["api_path"]] = c
+
+        gaps: list[dict[str, Any]] = []
+        tested: list[dict[str, Any]] = []
+
+        for api in apis:
+            path = api["path"]
+            cov = tested_paths.get(path)
+            if cov is None:
+                gaps.append({
+                    "path": path,
+                    "method": api["method"],
+                    "source_file": api["source_file"],
+                    "handler_method": api["handler_method"],
+                    "scenario_count": 0,
+                    "coverage": "0%",
+                    "priority": "high",
+                })
+            else:
+                tested.append({
+                    "path": path,
+                    "method": api["method"],
+                    "source_file": api["source_file"],
+                    "scenario_count": cov["scenario_count"],
+                    "scenarios": cov["scenarios"],
+                })
+
+        total = len(apis)
+        n_tested = len(tested)
+        n_untested = len(gaps)
+        pct = f"{round(n_tested / total * 100)}%" if total > 0 else "0%"
+
+        report = {
+            "total_apis": total,
+            "tested_apis": n_tested,
+            "untested_apis": n_untested,
+            "overall_coverage": pct,
+            "gaps": sorted(gaps, key=lambda g: g["path"]),
+            "tested": sorted(tested, key=lambda t: t["path"]),
+        }
+
+        log.info(
+            "gap_report: %d/%d APIs tested (%s), %d gaps",
+            n_tested, total, pct, n_untested,
+        )
+        return report
