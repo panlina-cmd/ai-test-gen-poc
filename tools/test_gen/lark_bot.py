@@ -286,8 +286,10 @@ def format_extract_reply(result: dict[str, Any]) -> str:
         conf = a.get("confidence")
         conf_s = f"{conf:.0%}" if isinstance(conf, (int, float)) else "?"
         t_type = a.get("test_type", "?")
+        source = a.get("source", "prd")
+        source_icon = "📋" if source == "prd" else "🔍"
         icon = "🟢" if isinstance(conf, (int, float)) and conf >= 0.8 else "🟡"
-        lines.append(f"{icon} **{a.get('id','?')}** [{t_type}] conf={conf_s}")
+        lines.append(f"{icon}{source_icon} **{a.get('id','?')}** [{t_type}] conf={conf_s}")
         lines.append(f"    {gist}")
     if low:
         lines.append("")

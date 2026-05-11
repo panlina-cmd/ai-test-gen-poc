@@ -53,6 +53,8 @@ from . import (
 )
 from .state_store import RunState, StateStore
 
+log = logging.getLogger(__name__)
+
 # ────────────────────────────── config ───────────────────────────────────
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -236,8 +238,29 @@ def _create_run(
         requester=requester,
     )
 
+    # Try enhanced extraction with code context if code_paths is configured
+    code_context = None
+    code_paths = domain_context.get("code_paths", {})
+    if code_paths.get("repo_root"):
+        try:
+            analyzer = code_analyzer.CodeAnalyzer(
+                repo_path=code_paths["repo_root"],
+                domain_context=domain_context,
+            )
+            code_context = analyzer.get_code_context()
+            log.info(
+                "_create_run: code analysis found %d APIs, %d gaps",
+                len(code_context.get("apis", [])),
+                len(code_context.get("gaps", [])),
+            )
+        except Exception:
+            log.warning("_create_run: code analysis failed, falling back to basic extraction", exc_info=True)
+
     try:
-        extraction = ac_extractor.extract_acs(doc, domain_context)
+        if code_context:
+            extraction = ac_extractor.extract_acs_with_code_context(doc, domain_context, code_context)
+        else:
+            extraction = ac_extractor.extract_acs(doc, domain_context)
     except ac_extractor.ExtractorError as exc:
         state.status = "cancelled"
         store.upsert(state)
