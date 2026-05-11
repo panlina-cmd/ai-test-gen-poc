@@ -168,3 +168,17 @@ class TestGapReport:
         assert report["tested_apis"] == 1
         assert report["untested_apis"] == 3
         assert report["overall_coverage"] == "25%"
+
+
+class TestAnalyzeBotCommand:
+    def test_parse_analyze_command(self):
+        from tools.test_gen.lark_bot import parse_command
+        cmd = parse_command("@_user_1 analyze", "ou_bot_123")
+        assert cmd.name == "analyze"
+        assert cmd.args == []
+
+    def test_parse_testgen_analyze_command(self):
+        from tools.test_gen.lark_bot import parse_command
+        cmd = parse_command("@_user_1 testgen analyze", "ou_bot_123")
+        assert cmd.name == "analyze"
+        assert cmd.args == []

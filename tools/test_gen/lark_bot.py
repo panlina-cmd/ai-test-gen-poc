@@ -43,6 +43,7 @@ log = logging.getLogger(__name__)
 
 COMMAND_NAMES = (
     "extract",
+    "analyze",
     "retry",
     "edit",
     "confirm",
@@ -303,6 +304,46 @@ def format_extract_reply(result: dict[str, Any]) -> str:
     return "\n".join(lines) + _footer(result.get("run_id"))
 
 
+def format_analyze_reply(result: dict[str, Any]) -> str:
+    """Format the Code Analyzer gap report as a readable chat reply."""
+    report = result.get("report", {})
+    total = report.get("total_apis", 0)
+    tested = report.get("tested_apis", 0)
+    untested = report.get("untested_apis", 0)
+    coverage = report.get("overall_coverage", "?")
+    gaps = report.get("gaps", [])
+
+    lines = [
+        f"📊 **Code Analysis — {coverage} API Coverage**",
+        "",
+        f"Total APIs: **{total}**  •  Tested: **{tested}**  •  Gaps: **{untested}**",
+    ]
+
+    if gaps:
+        lines.append("")
+        lines.append("**🔴 Untested APIs (high priority):**")
+        for g in gaps[:15]:
+            lines.append(f"- `{g['method']} {g['path']}` — {g.get('handler_method', '?')}")
+            lines.append(f"  _source: {g.get('source_file', '?')}_")
+        if len(gaps) > 15:
+            lines.append(f"_(…+{len(gaps) - 15} more)_")
+
+    tested_list = report.get("tested", [])
+    if tested_list:
+        lines.append("")
+        lines.append("**🟢 Tested APIs:**")
+        for t in tested_list[:10]:
+            lines.append(f"- `{t['method']} {t['path']}` — {t['scenario_count']} scenarios")
+        if len(tested_list) > 10:
+            lines.append(f"_(…+{len(tested_list) - 10} more)_")
+
+    lines.append("")
+    lines.append(
+        "Use `@testgen extract <Lark URL>` to generate tests for uncovered APIs."
+    )
+    return "\n".join(lines)
+
+
 def format_edit_reply(result: dict[str, Any]) -> str:
     ac_id = result.get("ac_id", "?")
     action = result.get("action", "updated")
@@ -441,6 +482,7 @@ def format_status_reply(result: dict[str, Any]) -> str:
 HELP_TEXT = (
     "🤖 **AI Test Gen — commands**\n"
     "\n"
+    "- `@testgen analyze` — scan codebase for API coverage gaps\n"
     "- `@testgen extract <Lark URL>` — start a new run; pull ACs from the PRD\n"
     "- `@testgen retry` — re-run AC extraction (after you've edited the PRD)\n"
     "- `@testgen edit AC<N> <description>` — modify a specific AC before confirming\n"
@@ -534,6 +576,10 @@ def dispatch(
     try:
         if command.name == "help":
             return Reply(text=format_help_reply())
+
+        if command.name == "analyze":
+            result = service._analyze_code(domain_context)
+            return Reply(text=format_analyze_reply(result))
 
         if command.name == "extract":
             url = command.args[0] if command.args else ""

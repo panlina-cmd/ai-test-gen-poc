@@ -44,6 +44,7 @@ from pydantic import BaseModel, Field
 
 from . import (
     ac_extractor,
+    code_analyzer,
     github_client,
     lark_docs,
     quality_filter,
@@ -544,6 +545,21 @@ def _cancel_run(store: StateStore, run_id: str) -> dict[str, Any]:
     if state.thread_id:
         store.release_thread(state.thread_id)
     return {"run_id": state.run_id, "status": state.status, "already_terminal": False}
+
+
+def _analyze_code(domain_context: dict[str, Any]) -> dict[str, Any]:
+    """Run the Code Analyzer to scan APIs and generate a gap report."""
+    code_paths = domain_context.get("code_paths", {})
+    repo_root = code_paths.get("repo_root", "")
+    if not repo_root:
+        raise APIError("NO_CODE_PATHS", "code_paths.repo_root not configured in domain-context.yaml")
+
+    analyzer = code_analyzer.CodeAnalyzer(
+        repo_path=repo_root,
+        domain_context=domain_context,
+    )
+    report = analyzer.generate_gap_report()
+    return {"report": report}
 
 
 # ─────────────────────────── app + DI ───────────────────────────────
