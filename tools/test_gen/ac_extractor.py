@@ -113,4 +113,57 @@ def _validate(response: dict[str, Any]) -> dict[str, Any]:
     return response
 
 
+TEMPLATE_WITH_CODE = "step1-ac-extractor-with-code.j2"
+
+
+def render_prompt_with_code(
+    doc: dict[str, Any],
+    domain_context: dict[str, Any],
+    code_context: dict[str, Any],
+) -> str:
+    """Render the enhanced AC extraction prompt with code context."""
+    env = jinja2.Environment(
+        loader=jinja2.FileSystemLoader(str(PROMPTS_DIR)),
+        autoescape=False,
+        keep_trailing_newline=True,
+    )
+    tmpl = env.get_template(TEMPLATE_WITH_CODE)
+    return tmpl.render(
+        prd_title=doc.get("title", "(untitled)"),
+        prd_owner=doc.get("owner") or "(unknown)",
+        prd_text=doc.get("raw_text", ""),
+        prd_url=doc.get("url", ""),
+        domain=domain_context.get("domain", ""),
+        service=domain_context.get("service", ""),
+        key_concepts=domain_context.get("key_concepts", []),
+        invariants=domain_context.get("invariants", []),
+        api_base_paths=domain_context.get("api_base_paths", []),
+        code_context=code_context,
+    )
+
+
+def extract_acs_with_code_context(
+    doc: dict[str, Any],
+    domain_context: dict[str, Any],
+    code_context: dict[str, Any],
+) -> dict[str, Any]:
+    """Run Step 1 with code context enhancement.
+
+    Like extract_acs(), but injects code analysis results (API list,
+    coverage, gaps) into the prompt so the LLM can generate technical ACs.
+    """
+    prompt = render_prompt_with_code(doc, domain_context, code_context)
+    response = llm.call_llm(prompt, step="extract")
+    return _validate_with_source(response)
+
+
+def _validate_with_source(response: dict[str, Any]) -> dict[str, Any]:
+    """Validate response, allowing the extra 'source' field on ACs."""
+    result = _validate(response)
+    for ac in result["extracted_acs"]:
+        ac.setdefault("source", "prd")
+    result.setdefault("prd_code_inconsistencies", [])
+    return result
+
+
 __all__ = ["extract_acs", "render_prompt", "ExtractorError"]

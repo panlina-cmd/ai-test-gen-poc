@@ -371,3 +371,53 @@ class CodeAnalyzer:
             n_tested, total, pct, n_untested,
         )
         return report
+
+    def get_code_context(self) -> dict[str, Any]:
+        """Produce a code context dict suitable for enhanced AC extraction.
+
+        Combines API discovery, coverage mapping, and gap analysis into a
+        single dict that can be passed to ac_extractor.extract_acs_with_code_context().
+        """
+        report = self.generate_gap_report()
+        
+        # Build a list of all APIs with handler_method
+        # For tested APIs, we need to look up handler_method from the gaps structure
+        # since tested items don't have it
+        all_apis = []
+        
+        # Add gaps (these have all the info we need)
+        for g in report["gaps"]:
+            all_apis.append({
+                "method": g["method"],
+                "path": g["path"],
+                "handler_method": g["handler_method"],
+                "source_file": g["source_file"],
+            })
+        
+        # Add tested APIs (need to get handler_method by re-discovering)
+        apis = self.discover_apis()
+        api_lookup = {a["path"]: a for a in apis}
+        
+        for t in report["tested"]:
+            api_info = api_lookup.get(t["path"])
+            if api_info:
+                all_apis.append({
+                    "method": t["method"],
+                    "path": t["path"],
+                    "handler_method": api_info["handler_method"],
+                    "source_file": t["source_file"],
+                })
+        
+        return {
+            "apis": all_apis,
+            "coverage": [{
+                "api_path": t["path"],
+                "scenario_count": t["scenario_count"],
+                "scenarios": t["scenarios"],
+            } for t in report["tested"]],
+            "gaps": [{
+                "method": g["method"],
+                "path": g["path"],
+                "handler_method": g["handler_method"],
+            } for g in report["gaps"]],
+        }

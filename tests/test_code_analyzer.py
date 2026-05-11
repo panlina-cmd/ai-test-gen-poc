@@ -182,3 +182,55 @@ class TestAnalyzeBotCommand:
         cmd = parse_command("@_user_1 testgen analyze", "ou_bot_123")
         assert cmd.name == "analyze"
         assert cmd.args == []
+
+
+class TestEnhancedExtraction:
+    def test_render_prompt_with_code_includes_api_context(self):
+        from tools.test_gen.ac_extractor import render_prompt_with_code
+
+        doc = {"title": "Test PRD", "raw_text": "Implement pricing API", "url": "http://example.com"}
+        domain_ctx = {
+            "domain": "Flight pricing",
+            "service": "fprtckt",
+            "key_concepts": ["fare", "tax"],
+            "invariants": ["fare > 0"],
+            "api_base_paths": ["/api/pricing/"],
+        }
+        code_ctx = {
+            "apis": [
+                {"method": "POST", "path": "/api/pricing/calculate", "handler_method": "calculatePrice", "source_file": "PricingApi.java"},
+            ],
+            "coverage": [
+                {"api_path": "/api/pricing/calculate", "scenario_count": 2, "scenarios": [{"name": "happy path"}]},
+            ],
+            "gaps": [
+                {"method": "POST", "path": "/api/campaign/apply", "handler_method": "applyCampaign"},
+            ],
+        }
+
+        prompt = render_prompt_with_code(doc, domain_ctx, code_ctx)
+        assert "CODE CONTEXT" in prompt
+        assert "/api/pricing/calculate" in prompt
+        assert "/api/campaign/apply" in prompt
+        assert "ZERO tests" in prompt
+        assert "code_analysis" in prompt
+
+    def test_code_context_from_analyzer(self):
+        analyzer = CodeAnalyzer(
+            repo_path=str(MOCK_REPO),
+            domain_context={"code_paths": {
+                "api_interfaces_glob": "fpc-*/src/main/java/**/*Api.java",
+                "controllers_glob": "fpc-*/src/main/java/**/*Controller.java",
+                "feature_tests_glob": "service-test/**/*.feature",
+                "mapping_annotations": [
+                    "@RequestMapping", "@PostMapping", "@GetMapping",
+                    "@PutMapping", "@DeleteMapping", "@PatchMapping",
+                ],
+            }},
+        )
+        ctx = analyzer.get_code_context()
+        assert "apis" in ctx
+        assert "coverage" in ctx
+        assert "gaps" in ctx
+        assert len(ctx["apis"]) == 4
+        assert len(ctx["gaps"]) == 3
