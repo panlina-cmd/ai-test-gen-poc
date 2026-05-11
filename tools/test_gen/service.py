@@ -655,6 +655,10 @@ def create_app(*, db_path: Optional[Path] = None) -> FastAPI:
     def get_run(run_id: str) -> dict[str, Any]:
         return _get_run(store, run_id)
 
+    @app.get("/v1/analyze")
+    def analyze_code() -> dict[str, Any]:
+        return _analyze_code(domain_context)
+
     # ─────────── Lark Bot callback ───────────
 
     @app.post("/lark/events")
