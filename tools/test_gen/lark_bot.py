@@ -303,6 +303,8 @@ def format_extract_reply(result: dict[str, Any]) -> str:
         "`@testgen edit AC<N> <description>` to modify an AC, "
         "or `@testgen retry` after editing the PRD."
     )
+    lines.append("")
+    lines.append("⚠️ _请在本条消息下 **回复(Reply)** 发送后续命令，不要在群里单独发新消息。_")
     return "\n".join(lines) + _footer(result.get("run_id"))
 
 
@@ -368,6 +370,8 @@ def format_edit_reply(result: dict[str, Any]) -> str:
         "Reply `@testgen confirm` to proceed, "
         "or `@testgen edit AC<N> <description>` to modify another."
     )
+    lines.append("")
+    lines.append("⚠️ _请在本条消息下 **回复(Reply)** 发送后续命令，不要在群里单独发新消息。_")
     return "\n".join(lines) + _footer(result.get("run_id"))
 
 
@@ -404,6 +408,8 @@ def format_confirm_reply(result: dict[str, Any]) -> str:
         "Reply `@testgen refine <feedback>` to iterate, "
         "`@testgen finalize` when ready, or `@testgen reset` to abandon."
     )
+    lines.append("")
+    lines.append("⚠️ _请在本条消息下 **回复(Reply)** 发送后续命令。_")
     return "\n".join(lines) + _footer(result.get("run_id"))
 
 
@@ -447,6 +453,8 @@ def format_refine_reply(result: dict[str, Any]) -> str:
         "Reply `@testgen refine <more>` to keep iterating, or "
         "`@testgen finalize` when the PR looks good."
     )
+    lines.append("")
+    lines.append("⚠️ _请在本条消息下 **回复(Reply)** 发送后续命令。_")
     return "\n".join(lines) + _footer(result.get("run_id"))
 
 
