@@ -62,3 +62,61 @@ class TestApiDiscovery:
             }},
         )
         assert analyzer.discover_apis() == []
+
+
+class TestCoverageMapping:
+    def test_maps_feature_scenarios_to_api_paths(self):
+        analyzer = CodeAnalyzer(
+            repo_path=str(MOCK_REPO),
+            domain_context={"code_paths": {
+                "api_interfaces_glob": "fpc-*/src/main/java/**/*Api.java",
+                "controllers_glob": "fpc-*/src/main/java/**/*Controller.java",
+                "feature_tests_glob": "service-test/**/*.feature",
+                "mapping_annotations": [
+                    "@RequestMapping", "@PostMapping", "@GetMapping",
+                    "@PutMapping", "@DeleteMapping", "@PatchMapping",
+                ],
+            }},
+        )
+        coverage = analyzer.map_coverage()
+        tested_paths = {c["api_path"] for c in coverage}
+        assert "/api/pricing/calculate" in tested_paths
+
+    def test_extracts_scenario_names(self):
+        analyzer = CodeAnalyzer(
+            repo_path=str(MOCK_REPO),
+            domain_context={"code_paths": {
+                "api_interfaces_glob": "fpc-*/src/main/java/**/*Api.java",
+                "controllers_glob": "fpc-*/src/main/java/**/*Controller.java",
+                "feature_tests_glob": "service-test/**/*.feature",
+                "mapping_annotations": [
+                    "@RequestMapping", "@PostMapping", "@GetMapping",
+                    "@PutMapping", "@DeleteMapping", "@PatchMapping",
+                ],
+            }},
+        )
+        coverage = analyzer.map_coverage()
+        calc_entry = [c for c in coverage if c["api_path"] == "/api/pricing/calculate"]
+        assert len(calc_entry) == 1
+        scenario_names = [s["name"] for s in calc_entry[0]["scenarios"]]
+        assert "Calculate price for OW domestic flight" in scenario_names
+        assert "Calculate price with invalid currency" in scenario_names
+
+    def test_ignores_reusable_scenarios(self):
+        analyzer = CodeAnalyzer(
+            repo_path=str(MOCK_REPO),
+            domain_context={"code_paths": {
+                "api_interfaces_glob": "fpc-*/src/main/java/**/*Api.java",
+                "controllers_glob": "fpc-*/src/main/java/**/*Controller.java",
+                "feature_tests_glob": "service-test/**/*.feature",
+                "mapping_annotations": [
+                    "@RequestMapping", "@PostMapping", "@GetMapping",
+                    "@PutMapping", "@DeleteMapping", "@PatchMapping",
+                ],
+            }},
+        )
+        coverage = analyzer.map_coverage()
+        all_scenario_names = []
+        for c in coverage:
+            all_scenario_names.extend(s["name"] for s in c["scenarios"])
+        assert "Assert calculate returns 200" not in all_scenario_names

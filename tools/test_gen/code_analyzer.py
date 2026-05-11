@@ -168,3 +168,139 @@ class CodeAnalyzer:
         sub = sub.lstrip("/") if not sub.startswith("/") else sub
         
         return f"{base}/{sub.lstrip('/')}"
+
+    def map_coverage(self) -> list[dict[str, Any]]:
+        """Map feature test scenarios to API paths.
+
+        Returns:
+            List of coverage dicts with keys:
+            - api_path: The API path being tested (e.g., "/api/pricing/calculate")
+            - scenarios: List of scenario dicts (name, file, tags, method)
+            - scenario_count: Number of scenarios for this API path
+        """
+        # Get all scenarios from .feature files
+        all_scenarios = self._parse_all_features()
+        
+        # Group scenarios by api_path
+        coverage_map: dict[str, list[dict[str, Any]]] = {}
+        for scenario in all_scenarios:
+            api_path = scenario["api_path"]
+            if api_path not in coverage_map:
+                coverage_map[api_path] = []
+            coverage_map[api_path].append(scenario)
+        
+        # Build result list
+        coverage = []
+        for api_path, scenarios in sorted(coverage_map.items()):
+            coverage.append({
+                "api_path": api_path,
+                "scenarios": scenarios,
+                "scenario_count": len(scenarios),
+            })
+        
+        return coverage
+
+    def _parse_all_features(self) -> list[dict[str, Any]]:
+        """Parse all .feature files and extract test scenarios.
+
+        Returns:
+            Flat list of scenario dicts with keys:
+            - name: Scenario name
+            - file: Path to .feature file (relative to repo_path)
+            - tags: List of tags (excluding @ignore)
+            - api_path: API path being tested
+            - method: HTTP method (POST, GET, etc.)
+        """
+        all_scenarios = []
+        
+        # Find all .feature files
+        for feature_file in sorted(self.repo_path.glob(self.feature_tests_glob)):
+            scenarios = self._parse_feature_file(feature_file)
+            all_scenarios.extend(scenarios)
+        
+        return all_scenarios
+
+    def _parse_feature_file(self, feature_file: Path) -> list[dict[str, Any]]:
+        """Parse a single Karate .feature file.
+
+        Args:
+            feature_file: Path to .feature file
+
+        Returns:
+            List of scenario dicts
+        """
+        try:
+            content = feature_file.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            return []
+        
+        scenarios = []
+        lines = content.split("\n")
+        
+        i = 0
+        while i < len(lines):
+            line = lines[i].strip()
+            
+            # Look for Scenario: keyword
+            if line.startswith("Scenario:"):
+                # Extract scenario name
+                scenario_name = line[len("Scenario:"):].strip()
+                
+                # Look back for tags (lines starting with @)
+                tags = []
+                j = i - 1
+                while j >= 0 and lines[j].strip().startswith("@"):
+                    tag_line = lines[j].strip()
+                    # Split multiple tags on same line
+                    for tag in tag_line.split():
+                        if tag.startswith("@"):
+                            tags.append(tag)
+                    j -= 1
+                
+                # Skip scenarios with @ignore tag (reusable helpers)
+                if "@ignore" in tags:
+                    i += 1
+                    continue
+                
+                # Extract API path and method from scenario body
+                api_path = None
+                method = None
+                
+                # Look ahead in the scenario block until next Scenario: or end of file
+                k = i + 1
+                while k < len(lines):
+                    body_line = lines[k].strip()
+                    
+                    # Stop at next Scenario: or Feature:
+                    if body_line.startswith("Scenario:") or body_line.startswith("Feature:"):
+                        break
+                    
+                    # Extract path from "Given path '/api/...'" or "path '/api/...'"
+                    if "path " in body_line and "'" in body_line:
+                        # Match: path '/api/pricing/calculate' or Given path '/api/...'
+                        path_match = re.search(r"path\s+'([^']+)'", body_line)
+                        if path_match:
+                            api_path = path_match.group(1)
+                    
+                    # Extract method from "When method POST" or "method POST"
+                    if "method " in body_line:
+                        # Match: method POST or When method POST
+                        method_match = re.search(r"method\s+(\w+)", body_line)
+                        if method_match:
+                            method = method_match.group(1).upper()
+                    
+                    k += 1
+                
+                # Only add scenario if we found both path and method
+                if api_path and method:
+                    scenarios.append({
+                        "name": scenario_name,
+                        "file": str(feature_file.relative_to(self.repo_path)),
+                        "tags": tags,
+                        "api_path": api_path,
+                        "method": method,
+                    })
+            
+            i += 1
+        
+        return scenarios
