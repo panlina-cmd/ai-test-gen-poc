@@ -63,7 +63,7 @@ class _MockBackend:
         title: str,
         body: str,
         files: list[dict[str, str]],
-        base: str = "main",
+        base: Optional[str] = None,
     ) -> dict[str, Any]:
         pr = FakePR(
             number=self._next_pr_number(),
@@ -198,12 +198,13 @@ class _RealBackend:
         title: str,
         body: str,
         files: list[dict[str, str]],
-        base: str = "main",
+        base: Optional[str] = None,
     ) -> dict[str, Any]:
-        commit_sha = self._commit_files(branch, files, f"[AI Tests] {title}", base=base)
+        effective_base = base or self._repo.default_branch
+        commit_sha = self._commit_files(branch, files, f"[AI Tests] {title}", base=effective_base)
         try:
             pr = self._repo.create_pull(
-                title=title, body=body, head=branch, base=base, draft=True
+                title=title, body=body, head=branch, base=effective_base, draft=True
             )
         except Exception as exc:
             raise GithubClientError(f"create_pull failed: {exc}") from exc
@@ -211,7 +212,7 @@ class _RealBackend:
             "pr_number": pr.number,
             "pr_url": pr.html_url,
             "branch": branch,
-            "base": base,
+            "base": effective_base,
             "commit_sha": commit_sha,
             "files_count": len(files),
             "is_draft": True,
