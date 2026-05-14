@@ -192,16 +192,41 @@
 
 ### 3.2 AC Extractor Agent（增强）
 
-**现有能力保留**：从PRD文本提取结构化AC（Given/When/Then/confidence/test_type）。
+**现有能力保留**：从PRD文本提取结构化AC。
 
 **新增增强**：
 - 接收 Code Analyzer 的 API 信息作为上下文
 - 自动补充技术AC（PRD没写但代码逻辑需要测试的场景）
 - 标记AC来源：`source: "prd"` vs `source: "code_analysis"`
+- **Gherkin 格式输出**：AC 以 `Feature / Scenario / Given / When / Then` 格式书写，PM 和自动化都能直接理解
+- **粒度规则**：小 PRD → 1个 Feature 多个 Scenario；大 PRD → 按模块自动拆分为多个 Feature
+
+**Gherkin AC 示例：**
+```gherkin
+Feature: Campaign Apply 接口改造
+
+  Scenario: 正常申请 flight campaign
+    Given 用户已登录且有有效 session
+    When 用户提交 campaign 申请，类型为 "flight"
+    Then 返回状态码 200
+    And 返回包含有效的 campaignId
+
+  Scenario: 重复申请同一 campaign 被拒绝
+    Given 用户已有一个进行中的 "flight" 类型 campaign
+    When 再次提交相同类型的 campaign 申请
+    Then 返回状态码 409
+    And 错误信息提示重复申请
+```
+
+**AC 展示与归档流程：**
+1. **Lark Card（摘要版）**：提取后 Bot 发送精简 Card，显示 Feature 标题 + Scenario 数量 + 关键场景名。PM 审查后 `@bot edit` / `@bot confirm`。
+2. **Lark Wiki Doc（完整 Gherkin）**：PM 确认后，Bot 通过 Lark Open API 在原始 PRD 页面下创建 **sub-page**，内容为完整 Gherkin AC 文档（Markdown 渲染）。
+3. **链接回传**：确认回复 Card 中附带 sub-page URL，方便随时查阅。
 
 ```
 输入增强:
   prd_text: "..." 
+  prd_wiki_token: "ItAQw2hjpidA7skevCjlDPWwgub"  ← PRD 页面 token，用于创建 sub-page
   code_context: {  ← 新增，来自Code Analyzer
     "apis": [...],
     "existing_tests": [...],
@@ -210,10 +235,11 @@
 
 输出增强:
   extracted_acs: [
-    {"id": "AC1", ..., "source": "prd"},
-    {"id": "AC-T1", ..., "source": "code_analysis",  ← 技术AC
+    {"id": "AC1", "gherkin": "Scenario: ...", "source": "prd"},
+    {"id": "AC-T1", "gherkin": "Scenario: ...", "source": "code_analysis",
      "reason": "PricingController.calculate() 有 discount=0 边界但没有对应PRD描述"}
   ]
+  gherkin_doc: "Feature: ...\n  Scenario: ..."  ← 完整 Gherkin 文档，用于 Wiki 归档
 ```
 
 ---
@@ -278,7 +304,8 @@
 |---|------|-------|------|
 | 1 | PM `@bot extract <URL>` 或 Task 自动触发 | — | 触发流程 |
 | 2 | 提取PRD中的AC + 分析相关代码补充技术AC | AC Extractor + Code Analyzer | 合并AC列表 (📋 PRD + 🔍 技术) |
-| 3 | Bot展示AC列表 (Lark Card)，PM审查 | — | PM `@bot edit` / `@bot confirm` |
+| 3 | Bot展示AC摘要 (Lark Card)：Feature标题 + Scenario数 + 关键场景名 | — | PM `@bot edit` / `@bot confirm` |
+| 3.5 | PM确认后：在PRD页面下创建 Lark Wiki sub-page，写入完整 Gherkin AC 文档 | Lark Wiki Client | sub-page URL 回传到 Card |
 | 4 | 生成Karate .feature，参考现有测试风格 | Test Generator | .feature + JSON fixtures |
 | 5 | 3层质量过滤 | Quality Filter | 过滤报告 |
 | 6 | 创建Draft PR → Dev review → refine → finalize | GitHub Client | Draft PR → Ready PR |

@@ -192,16 +192,41 @@ Output: {
 
 ### 3.2 AC Extractor Agent (Enhanced)
 
-**Existing capability retained**: Extract structured ACs (Given/When/Then/confidence/test_type) from PRD text.
+**Existing capability retained**: Extract structured ACs from PRD text.
 
 **New enhancements:**
 - Accept API information from Code Analyzer as context
 - Automatically supplement technical ACs (scenarios required by code logic but not described in the PRD)
 - Tag AC source: `source: "prd"` vs `source: "code_analysis"`
+- **Output in Gherkin format**: ACs are written as `Feature / Scenario / Given / When / Then` — readable by both PM and test automation
+- **Granularity rule**: Small PRD → 1 Feature with multiple Scenarios; Large PRD → auto-split into multiple Features by module
+
+**Gherkin AC example:**
+```gherkin
+Feature: Campaign Apply API Enhancements
+
+  Scenario: Successfully apply for a flight campaign
+    Given the user is logged in with a valid session
+    When the user submits a campaign application with type "flight"
+    Then the response status is 200
+    And the response contains a valid campaignId
+
+  Scenario: Duplicate campaign application rejected
+    Given the user already has an active campaign of type "flight"
+    When the user submits another campaign application with the same type
+    Then the response status is 409
+    And the error message indicates a duplicate application
+```
+
+**AC display and archival flow:**
+1. **Lark Card (summary)**: After extraction, Bot sends a compact Card showing Feature title + Scenario count + key scenario names. PM reviews and `@bot edit` / `@bot confirm`.
+2. **Lark Wiki Doc (full Gherkin)**: After PM confirms, Bot creates a **sub-page** under the original PRD page in Lark Wiki (via Lark Open API), containing the complete Gherkin AC document with Markdown rendering.
+3. **Link back**: The confirmation Card reply includes the sub-page URL for easy access.
 
 ```
 Enhanced input:
   prd_text: "..." 
+  prd_wiki_token: "ItAQw2hjpidA7skevCjlDPWwgub"  ← PRD page token for sub-page creation
   code_context: {  ← New, from Code Analyzer
     "apis": [...],
     "existing_tests": [...],
@@ -210,10 +235,11 @@ Enhanced input:
 
 Enhanced output:
   extracted_acs: [
-    {"id": "AC1", ..., "source": "prd"},
-    {"id": "AC-T1", ..., "source": "code_analysis",  ← Technical AC
+    {"id": "AC1", "gherkin": "Scenario: ...", "source": "prd"},
+    {"id": "AC-T1", "gherkin": "Scenario: ...", "source": "code_analysis",
      "reason": "PricingController.calculate() has a discount=0 boundary case but no corresponding PRD description"}
   ]
+  gherkin_doc: "Feature: ...\n  Scenario: ..."  ← Full Gherkin document for Wiki archival
 ```
 
 ---
@@ -278,7 +304,8 @@ The 3-layer filtering is upgraded from "drop on error" to **"repair before drop"
 |---|------|-------|------|
 | 1 | PM `@bot extract <URL>` or Task auto-trigger | — | Trigger workflow |
 | 2 | Extract ACs from the PRD + analyze related code to supplement technical ACs | AC Extractor + Code Analyzer | Merged AC list (📋 PRD + 🔍 Technical) |
-| 3 | Bot displays the AC list (Lark Card), PM reviews | — | PM `@bot edit` / `@bot confirm` |
+| 3 | Bot displays AC summary (Lark Card): Feature title + Scenario count + key scenarios | — | PM `@bot edit` / `@bot confirm` |
+| 3.5 | After PM confirms: create Lark Wiki sub-page under PRD with full Gherkin AC doc | Lark Wiki Client | Sub-page URL returned in Card reply |
 | 4 | Generate Karate `.feature` files, matching existing test style | Test Generator | `.feature` + JSON fixtures |
 | 5 | 3-layer quality filtering | Quality Filter | Filter report |
 | 6 | Create Draft PR → Dev review → refine → finalize | GitHub Client | Draft PR → Ready PR |
