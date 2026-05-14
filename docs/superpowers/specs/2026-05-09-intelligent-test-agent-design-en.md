@@ -28,6 +28,9 @@
 2. **Ensure quality** so every release goes out with confidence.
 3. **Maximize service test coverage**, then expand to cross-service integration tests.
 4. **Make the Bot "smart"**: able to read code, analyze gaps, and automatically add tests.
+5. **E2E test automation**: Generate cross-service E2E tests (not just service tests) and submit PRs to `be-e2e-automation`.
+6. **Traffic-driven testing**: Replace full API scans with Datadog APM/Logs-driven test generation based on real production traffic patterns.
+7. **Chaos testing**: Generate fault-injection tests for corner cases and resilience validation.
 
 ---
 
@@ -37,15 +40,17 @@
 > - [architecture-overview-en.drawio](diagrams/architecture-overview-en.drawio) — Four-Layer Architecture Overview
 > - [workflow-1-pm-requirement-en.drawio](diagrams/workflow-1-pm-requirement-en.drawio) — Requirement-Driven Workflow
 > - [workflow-2-dev-pr-en.drawio](diagrams/workflow-2-dev-pr-en.drawio) — PR-Driven Workflow
-> - [workflow-3-scheduled-scan-en.drawio](diagrams/workflow-3-scheduled-scan-en.drawio) — Scheduled Scan Workflow
+> - [workflow-3-traffic-driven-en.drawio](diagrams/workflow-3-traffic-driven-en.drawio) — Traffic-Driven Testing Workflow
+> - [workflow-4-e2e-generation-en.drawio](diagrams/workflow-4-e2e-generation-en.drawio) — E2E Test Generation Workflow
+> - [workflow-5-chaos-testing-en.drawio](diagrams/workflow-5-chaos-testing-en.drawio) — Chaos Testing Workflow
 > - [evolution-path-en.drawio](diagrams/evolution-path-en.drawio) — Phase A → B Evolution Path
 
 **Four-Layer Architecture:**
 
 | Layer | Responsibility | Components |
 |----|------|------|
-| **Trigger Layer** | Receives external events and routes them to the orchestration layer | Lark Bot (PM requirements), GitHub Webhook (Dev PR), Cron (scheduled scan) |
-| **Orchestration Layer** | State machine + flow routing | Run Manager: Requirement-Driven / PR-Driven / Scan-Driven flows |
+| **Trigger Layer** | Receives external events and routes them to the orchestration layer | Lark Bot (PM requirements), GitHub Webhook (Dev PR), Datadog APM+Logs (traffic-driven) |
+| **Orchestration Layer** | State machine + flow routing | Run Manager: Requirement-Driven / PR-Driven / Traffic-Driven / E2E / Chaos flows |
 | **Agent Layer** | Independent and reusable AI capability units | Code Analyzer, AC Extractor, Test Generator, Quality Filter |
 | **Storage Layer** | Persists state, caches, and artifacts | Run State DB, Code Index Cache, Test Artifact Store, Coverage Report Store |
 
@@ -59,6 +64,7 @@
 | **Coverage Report Store** | SQLite / JSON files | Scheduled scan coverage reports: API coverage %, branch coverage %, gap list, trend data (weekly) | Keep the latest 52 weeks for trend analysis |
 | **PRD-Code Mapping** | SQLite table | Lark document URL ↔ code module mapping, AC ↔ API endpoint association, PR ↔ PRD association | Updated with each run; supports bidirectional queries |
 | **LLM Prompt Cache** | Redis / memory | Cached LLM responses for repeated prompts (by content hash), token usage statistics | TTL 24h, reducing repeated-call cost |
+| **Datadog Traffic Cache** | SQLite / JSON files | APM span aggregations, traffic profiles, anomaly signals, access patterns | Refreshed per analysis run; keep latest 7 days |
 
 **Storage evolution path:**
 - **Phase A**: Single-file SQLite + EFS mount (current approach), suitable for single-instance deployment
@@ -218,17 +224,47 @@ Enhanced output:
 
 **New enhancements:**
 - Accept existing tests as few-shot references (provided by Code Analyzer) to generate tests in a consistent style
-- Support generating cross-service integration tests (late Phase A)
+- **E2E test generation**: Generate cross-service E2E tests for `be-e2e-automation` repo, including test scenarios, steps, and data files
+- **AC classification**: Automatically classify each AC as `service`, `e2e`, or `both` based on whether it involves single-service or cross-service behavior
+- **Steps catalog**: Scan `be-e2e-automation` repo's `{domain}/steps/` directories to build a catalog of reusable steps with parameter signatures
+- **Traffic-driven generation**: Generate tests based on Datadog traffic patterns (high-frequency path coverage + anomaly replay)
+- **Chaos test generation**: Generate fault-injection scenarios based on Datadog service dependency graph
 - Use API schema information to generate more precise request/response assertions
 
 ---
 
-### 3.4 Quality Filter Agent (Retained)
+### 3.4 Quality Filter Agent (Repair-First Strategy)
 
-The existing 3-layer filtering remains unchanged:
-1. **Syntax layer**: `.feature` structure validation + auto-fix
-2. **Logic layer**: assertion quality checks + LLM retry
-3. **Dedup layer**: TF-IDF vs existing repo tests
+The 3-layer filtering is upgraded from "drop on error" to **"repair before drop"**. Every layer follows the same pattern:
+
+1. Validate → find issues
+2. If issues found → send to LLM with error context for repair (up to **2 retries**)
+3. Only drop after 2 failed repair attempts
+
+**Layer 1 — Syntax validation + repair:**
+- Auto-fix (no LLM): BOM, CRLF→LF, trailing newline
+- LLM repair (NEW): For structural errors (missing `Feature:` header, missing `Scenario:`, no Given/When/Then), send the broken file + error messages to LLM for repair
+- JSON repair: if `json.loads()` fails, LLM repairs malformed JSON
+
+**Layer 2 — Logic validation + repair:**
+- Checks: specific value assertions, no tautological/mock-pattern tests, no Background mutation
+- Extended for E2E: validate `call` targets exist in steps catalog, parameter names match, `@service`/`@e2etest`/`@ignore` tags correct
+- LLM repair: 2 retries (up from 1) with steps catalog context in the repair prompt
+
+**Layer 3 — Dedup + execution validation:**
+- TF-IDF dedup (existing): cosine similarity ≥ 0.85 threshold
+- LLM dedup repair (NEW): if flagged as duplicate, LLM attempts to differentiate; if truly redundant, drop
+- Execution validation (NEW for E2E): run generated test on staging, capture failures, LLM repairs and re-runs (up to 2 attempts)
+
+**Filter report tracks repair history:**
+```python
+{
+  "syntax": {"passed": [...], "auto_fixed": [...], "llm_repaired": [...], "dropped": [...]},
+  "logic": {"passed": [...], "llm_repaired": [...], "dropped": [...]},
+  "dedup": {"passed": [...], "differentiated": [...], "dropped": [...]},
+  "summary": {"input_count": N, "output_count": M, "repair_count": R, "pass_rate": M/N}
+}
+```
 
 ---
 
@@ -269,16 +305,82 @@ The existing 3-layer filtering remains unchanged:
 - ⚠️ AC2: the PRD requires `discount=0` to return the original price, but the code throws `IllegalArgumentException`
 - ❌ AC5: multi-currency support is not found in the implementation
 
-### 4.3 Workflow 3: Scheduled Full Scan
+### 4.3 Workflow 3: Traffic-Driven Testing (Replaces Full Scan)
 
-> 📊 See [workflow-3-scheduled-scan-en.drawio](diagrams/workflow-3-scheduled-scan-en.drawio)
+> 📊 See [workflow-3-traffic-driven-en.drawio](diagrams/workflow-3-traffic-driven-en.drawio)
+
+> **Replaces:** The original "Scheduled Full Scan" workflow.
+> **Rationale:** Full API scan treats all endpoints equally — many low-traffic APIs get tests nobody needs. Traffic-driven testing focuses effort on what production actually uses.
 
 | # | Action | Agent | Output |
 |---|------|-------|------|
-| 1 | Cron triggers weekly (or manually) | — | Start full scan |
-| 2 | Scan all APIs + map all existing tests | Code Analyzer | Complete Gap report |
-| 3 | Bot sends a weekly coverage report to the Lark group chat | — | Lark Card (total APIs/tested/coverage/high-priority gaps) |
-| 4 | PM/Dev `@bot fill-gaps` | Test Gen + Quality Filter | Batch Draft PR(s) |
+| 1 | Trigger: `@bot traffic-report` or scheduled | Datadog Client | Pull APM traces + logs (7-day window) |
+| 2 | Analyze traffic: aggregate by endpoint, extract access patterns, detect anomalies | Traffic Analyzer | Traffic profile + anomaly signals |
+| 3 | Score and rank: `score = request_count×0.4 + error_rate×0.3 + business_criticality×0.3` | Traffic Analyzer | Top N endpoints prioritized |
+| 4 | Bot sends traffic analysis report to Lark | — | Lark Card (top endpoints, anomalies, untested paths) |
+| 5 | PM/Dev `@bot traffic-gen` | Test Gen + Quality Filter | Three parallel paths |
+
+**Three test generation paths:**
+
+**Path 1: High-Frequency Path Tests (`@traffic-driven @high-freq`)**
+- For top N endpoints: analyze parameter distributions from traces → generate tests covering the most common parameter combinations (>80% of real traffic)
+- Includes gap analysis: which high-traffic combinations are not covered by existing tests
+
+**Path 2: Anomaly Replay (`@anomaly-replay @from-prod`)**
+- Extract 5xx/timeout/anomaly traces from Datadog → PII redaction → replay to staging
+- If reproduces → generate permanent regression test
+- If doesn't reproduce → log as "transient / already fixed"
+
+**Path 3: Chaos Tests (`@chaos @fault-injection`)**
+- Based on APM service dependency graph → generate fault-injection scenarios
+- See Workflow 5 for details
+
+**Datadog integration:**
+- APM: `GET /api/v2/spans/events/aggregate` — per-endpoint request count, error rate, latency
+- Logs: `POST /api/v2/logs/events/search` — ERROR/WARN logs with stack traces
+- Service Map: `GET /api/v1/service_dependencies` — upstream dependency graph
+- PII redaction: personal fields replaced with faker data before use in tests
+
+### 4.4 Workflow 4: E2E Test Generation
+
+> 📊 See [workflow-4-e2e-generation-en.drawio](diagrams/workflow-4-e2e-generation-en.drawio)
+
+E2E test generation is triggered automatically as part of the PM requirement-driven flow (Workflow 1) when ACs are classified as `e2e` or `both`.
+
+| # | Action | Agent | Output |
+|---|------|-------|------|
+| 1 | AC classification: AI analyzes each AC → `service` / `e2e` / `both` | AC Extractor + Code Analyzer | Classified AC list |
+| 2 | Scan `be-e2e-automation` repo: index available steps, data templates, existing patterns | Code Analyzer | Steps catalog + few-shot examples |
+| 3 | Generate E2E test files (test + steps + data) | Test Generator | `.feature` + `.json` files |
+| 4 | Repair-first 3-layer quality filtering | Quality Filter | Filtered + repaired files |
+| 5 | Create PR to `be-e2e-automation` | GitHub Client | Draft PR with `@e2etest @service={name} @ai-generated` |
+
+**Key design decisions:**
+- Steps reuse priority: use existing steps first, generate new ones only if needed
+- New steps follow `be-e2e-automation` conventions (`@ignore` tag, parameter documentation)
+- One `@testgen confirm` may produce PRs to TWO repos (service test repo + be-e2e-automation)
+- PR reviewers auto-assigned from `be-e2e-automation` CODEOWNERS
+
+### 4.5 Workflow 5: Chaos Testing
+
+> 📊 See [workflow-5-chaos-testing-en.drawio](diagrams/workflow-5-chaos-testing-en.drawio)
+
+| # | Action | Agent | Output |
+|---|------|-------|------|
+| 1 | Trigger: `@bot chaos-report` | Datadog Client | Pull service dependency graph |
+| 2 | Analyze dependencies: rank by call frequency | Traffic Analyzer | Prioritized dependency list |
+| 3 | Analyze resilience code: check for circuit breakers, retry logic, fallbacks | Code Analyzer | Resilience gap report |
+| 4 | Generate chaos scenarios per level | Test Generator | `.feature` files with `@chaos` tag |
+| 5 | Quality filter | Quality Filter | Filtered files |
+| 6 | Create PR | GitHub Client | Draft PR with `@chaos @fault-injection` |
+
+**Three chaos levels (ordered by prevalence in production):**
+
+1. **Network faults** — upstream 503/504, timeout, connection refused → validates circuit breaker, retry, fallback
+2. **Data anomalies** — empty response, oversized payload, missing fields, type mismatches → validates null-safe handling, input validation
+3. **Concurrency** — duplicate requests, concurrent writes → validates idempotency, locking
+
+**Implementation:** Karate mock server (`karate-netty`) to simulate faulty upstream responses, or service feature flags for more realistic testing.
 
 ---
 
@@ -326,6 +428,37 @@ analysis:
   annotations:
     controller: ["@RestController", "@Controller"]
     mapping: ["@RequestMapping", "@PostMapping", "@GetMapping", "@PutMapping", "@DeleteMapping"]
+
+# E2E test config
+e2e_config:
+  repo: traveloka/be-e2e-automation
+  domain_path: src/test/java/fpr
+  service_tag: fprops
+  shared_domains: [usr, pay, trp, common]
+
+# Traffic-driven testing config
+traffic_analysis:
+  datadog:
+    api_key_env: DATADOG_API_KEY
+    app_key_env: DATADOG_APP_KEY
+    site: datadoghq.com
+    service_name: fprtckt
+    time_window_days: 7
+  top_n_endpoints: 20
+  pii_fields: [email, phone, name, address, creditCard]
+  business_criticality:
+    payment: 1.0
+    booking: 0.9
+    pricing: 0.8
+    search: 0.7
+    config: 0.2
+
+# Chaos testing config
+chaos_config:
+  enabled: true
+  levels: [network_fault, data_anomaly, concurrency]
+  mock_approach: karate-netty
+  max_scenarios_per_dependency: 5
 ```
 
 ### 5.2 GitHub Integration
@@ -478,9 +611,18 @@ class RunState:
 - PRD-Code consistency validation
 - `@bot generate` command → generate tests and push to the PR
 
-**A-4: Scheduled Scan**
-- Cron triggers full analysis
-- Push weekly coverage reports to the Lark group chat
+**A-4: Traffic-Driven Testing + Chaos**
+- Integrate Datadog APM + Logs API
+- Build traffic analyzer (profile, access patterns, anomaly detection)
+- Replace weekly full scan with traffic-driven test generation
+- Implement chaos test generation based on service dependency graph
+- PII redaction for trace replay
+
+**A-5: E2E Test Generation**
+- Scan `be-e2e-automation` repo, build steps catalog
+- AC classification (service / e2e / both)
+- Generate E2E tests with steps + data → PR to `be-e2e-automation`
+- Repair-first quality filter for E2E context
 
 ### Phase B: Multi-Agent Evolution
 
@@ -508,6 +650,10 @@ class RunState:
 3. **Requirement-Driven**: PM initiates from Lark → generated tests are ≥60% directly usable (without substantial manual edits)
 4. **PR-Driven**: Dev opens a PR → bot automatically comments with coverage analysis → Dev can generate tests with one command
 5. **Test Quality**: Generated Karate tests pass the 3-layer Quality Filter
+6. **E2E Test Generation**: Can generate valid E2E `.feature` files that pass quality filter for `be-e2e-automation` repo
+7. **Traffic-Driven**: Traffic analysis accurately identifies top N endpoints; generated tests cover >80% of high-traffic parameter combinations
+8. **Chaos Testing**: Generated chaos scenarios correctly test circuit breaker and fallback behavior
+9. **Quality Filter Repair Rate**: ≥50% of initially failing tests are successfully repaired by LLM (vs current 0% for syntax, ~30% for logic)
 
 ### Quantitative Targets
 
@@ -517,6 +663,9 @@ class RunState:
 | Test generation time per requirement | Manual 2-3 days | Automated <30 minutes |
 | Generated test usability | Unknown | ≥60% |
 | Pre-release regression testing | Manual | Automatically triggered |
+| Quality filter pass rate | ~30% (drop most) | ≥70% (repair-first) |
+| E2E test coverage | 0% automated | ≥3 critical flows covered |
+| Traffic analysis accuracy | N/A | Top 20 endpoints identified |
 
 ---
 

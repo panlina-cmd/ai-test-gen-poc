@@ -28,6 +28,9 @@
 2. **保证质量**，让每次上线都有信心
 3. **Service test覆盖率拉满**，再拓展到跨服务集成测试
 4. **Bot要"聪明"**：能读代码、分析gap、自动补测试
+5. **E2E测试自动化**：生成跨服务E2E测试（不仅是service test），提PR到`be-e2e-automation`
+6. **流量驱动测试**：用Datadog APM/Logs的真实生产流量数据替代全量API扫描
+7. **Chaos测试**：基于服务依赖图生成故障注入测试，覆盖corner case和容错能力验证
 
 ---
 
@@ -37,15 +40,17 @@
 > - [architecture-overview.drawio](diagrams/architecture-overview.drawio) — 四层架构总览
 > - [workflow-1-pm-requirement.drawio](diagrams/workflow-1-pm-requirement.drawio) — 需求驱动流程
 > - [workflow-2-dev-pr.drawio](diagrams/workflow-2-dev-pr.drawio) — PR驱动流程
-> - [workflow-3-scheduled-scan.drawio](diagrams/workflow-3-scheduled-scan.drawio) — 定期扫描流程
+> - [workflow-3-traffic-driven.drawio](diagrams/workflow-3-traffic-driven.drawio) — 流量驱动测试流程
+> - [workflow-4-e2e-generation.drawio](diagrams/workflow-4-e2e-generation.drawio) — E2E测试生成流程
+> - [workflow-5-chaos-testing.drawio](diagrams/workflow-5-chaos-testing.drawio) — Chaos测试流程
 > - [evolution-path.drawio](diagrams/evolution-path.drawio) — Phase A → B 演进路线
 
 **四层架构：**
 
 | 层 | 职责 | 组件 |
 |----|------|------|
-| **触发层** | 接收外部事件，路由到编排层 | Lark Bot (PM需求), GitHub Webhook (Dev PR), Cron (定期扫描) |
-| **编排层** | 状态机 + 流程路由 | Run Manager: 需求驱动 / PR驱动 / 扫描驱动 三种流程 |
+| **触发层** | 接收外部事件，路由到编排层 | Lark Bot (PM需求), GitHub Webhook (Dev PR), Datadog APM+Logs (流量驱动) |
+| **编排层** | 状态机 + 流程路由 | Run Manager: 需求驱动 / PR驱动 / 流量驱动 / E2E / Chaos 五种流程 |
 | **Agent层** | 独立可复用的AI能力单元 | Code Analyzer, AC Extractor, Test Generator, Quality Filter |
 | **存储层** | 持久化状态、缓存、产物 | Run State DB, Code Index Cache, Test Artifact Store, Coverage Report Store |
 
@@ -59,6 +64,7 @@
 | **Coverage Report Store** | SQLite / JSON文件 | 定期扫描的覆盖率报告：API覆盖率%, 分支覆盖率%, gap列表, 趋势数据(周级别) | 保留最近52周用于趋势分析 |
 | **PRD-Code Mapping** | SQLite表 | Lark文档URL ↔ 代码模块映射, AC ↔ API endpoint关联, PR ↔ PRD关联 | 随Run更新，支持双向查询 |
 | **LLM Prompt Cache** | Redis / 内存 | 重复prompt的LLM响应缓存(按content hash), token用量统计 | TTL 24h，减少重复调用成本 |
+| **Datadog流量缓存** | SQLite / JSON files | APM span聚合、流量画像、异常信号、访问模式 | 每次分析刷新；保留最近7天 |
 
 **存储演进路径：**
 - **Phase A**：SQLite单文件 + EFS挂载（现有方案），适合单实例部署
@@ -214,21 +220,51 @@
 
 ### 3.3 Test Generator Agent（增强）
 
-**现有能力保留**：根据AC生成Karate `.feature` 文件。
+**保留已有能力**：基于AC生成Karate `.feature`文件。
 
-**新增增强**：
-- 接收现有测试作为few-shot参考（Code Analyzer提供），生成风格一致的测试
-- 支持生成跨服务集成测试（Phase A后期）
-- 利用API schema信息生成更精确的request/response断言
+**新增能力：**
+- 参考已有测试风格生成（Code Analyzer提供few-shot）
+- **E2E测试生成**：为`be-e2e-automation`仓库生成跨服务E2E测试，包括test场景、steps和data文件
+- **AC分类**：自动判断每条AC是`service`、`e2e`还是`both`
+- **Steps目录**：扫描`be-e2e-automation`的`{domain}/steps/`目录，构建可复用步骤目录及参数签名
+- **流量驱动生成**：基于Datadog流量模式生成测试（高频路径覆盖 + 异常回放）
+- **Chaos测试生成**：基于Datadog服务依赖图生成故障注入场景
+- 使用API schema生成更精确的请求/响应断言
 
 ---
 
-### 3.4 Quality Filter Agent（保留）
+### 3.4 Quality Filter Agent（修复优先策略）
 
-现有3层过滤保持不变：
-1. **语法层**：.feature结构校验 + 自动修复
-2. **逻辑层**：断言质量检查 + LLM重试
-3. **去重层**：TF-IDF vs 现有repo测试
+3层过滤从"出错即丢弃"升级为**"先修复再丢弃"**。每层遵循相同模式：
+
+1. 验证 → 发现问题
+2. 有问题 → 发给LLM带错误上下文修复（最多**重试2次**）
+3. 2次修复失败后才丢弃
+
+**Layer 1 — 语法验证 + 修复：**
+- 自动修复（无需LLM）：BOM、CRLF→LF、尾部换行
+- LLM修复（新增）：结构错误（缺`Feature:`头、缺`Scenario:`、缺Given/When/Then）→ 发给LLM修复
+- JSON修复：`json.loads()`失败 → LLM修复
+
+**Layer 2 — 语义验证 + 修复：**
+- 检查：具体值断言、无套套娃/mock模式测试、Background无副作用
+- E2E扩展：验证`call`目标在steps目录中存在、参数名匹配、`@service`/`@e2etest`/`@ignore` tag正确
+- LLM修复：2次重试（从1次提升），修复prompt包含steps目录上下文
+
+**Layer 3 — 去重 + 执行验证：**
+- TF-IDF去重（已有）：余弦相似度 ≥ 0.85
+- LLM去重修复（新增）：被标为重复时，LLM尝试差异化；确实冗余则丢弃
+- 执行验证（E2E新增）：在staging上运行，捕获失败，LLM修复后重跑（最多2次）
+
+**过滤报告追踪修复历史：**
+```python
+{
+  "syntax": {"passed": [...], "auto_fixed": [...], "llm_repaired": [...], "dropped": [...]},
+  "logic": {"passed": [...], "llm_repaired": [...], "dropped": [...]},
+  "dedup": {"passed": [...], "differentiated": [...], "dropped": [...]},
+  "summary": {"input_count": N, "output_count": M, "repair_count": R, "pass_rate": M/N}
+}
+```
 
 ---
 
@@ -269,16 +305,82 @@
 - ⚠️ AC2: PRD要求 `discount=0` 时返回原价，代码却抛 `IllegalArgumentException`
 - ❌ AC5: 多币种支持在代码中未找到实现
 
-### 4.3 流程3：定期全量扫描
+### 4.3 Workflow 3：流量驱动测试（替代全量扫描）
 
-> 📊 详见 [workflow-3-scheduled-scan.drawio](diagrams/workflow-3-scheduled-scan.drawio)
+> 📊 参见 [workflow-3-traffic-driven.drawio](diagrams/workflow-3-traffic-driven.drawio)
+
+> **替代：** 原"定期全量扫描"工作流。
+> **原因：** 全量API扫描对所有接口一视同仁——很多低流量API生成了没人需要的测试。流量驱动测试聚焦于生产实际使用的接口。
 
 | # | 动作 | Agent | 输出 |
 |---|------|-------|------|
-| 1 | Cron 每周触发 (或手动) | — | 启动全量扫描 |
-| 2 | 扫描所有 API + 映射所有现有测试 | Code Analyzer | 完整 Gap 报告 |
-| 3 | Bot 在 Lark 群聊发送覆盖率周报 | — | Lark Card (总API/已测试/覆盖率/高优先gap) |
-| 4 | PM/Dev `@bot fill-gaps` | Test Gen + Quality Filter | 批量 Draft PR(s) |
+| 1 | 触发：`@bot traffic-report` 或定时 | Datadog Client | 拉取APM traces + logs（7天窗口） |
+| 2 | 流量分析：按端点聚合、提取访问模式、检测异常 | Traffic Analyzer | 流量画像 + 异常信号 |
+| 3 | 评分排序：`score = 请求量×0.4 + 错误率×0.3 + 业务重要性×0.3` | Traffic Analyzer | Top N端点排序 |
+| 4 | Bot发送流量分析报告到Lark | — | Lark Card（热门端点、异常、未测路径） |
+| 5 | PM/Dev `@bot traffic-gen` | Test Gen + Quality Filter | 三条并行路径 |
+
+**三条测试生成路径：**
+
+**Path 1: 高频路径测试 (`@traffic-driven @high-freq`)**
+- 对Top N端点：分析trace中的参数分布 → 生成覆盖最常见参数组合的测试（>80%真实流量）
+- 包含gap分析：哪些高频组合没有被已有测试覆盖
+
+**Path 2: 异常回放 (`@anomaly-replay @from-prod`)**
+- 从Datadog提取5xx/超时/异常trace → PII脱敏 → 回放到staging
+- 能复现 → 生成永久回归测试
+- 不能复现 → 记录为"临时性/已修复"
+
+**Path 3: Chaos测试 (`@chaos @fault-injection`)**
+- 基于APM服务依赖图 → 生成故障注入场景
+- 详见Workflow 5
+
+**Datadog集成：**
+- APM: `GET /api/v2/spans/events/aggregate` — 按端点的请求量、错误率、延迟
+- Logs: `POST /api/v2/logs/events/search` — ERROR/WARN日志及堆栈
+- Service Map: `GET /api/v1/service_dependencies` — 上游依赖图
+- PII脱敏：个人字段在测试生成前用faker数据替换
+
+### 4.4 Workflow 4：E2E测试生成
+
+> 📊 参见 [workflow-4-e2e-generation.drawio](diagrams/workflow-4-e2e-generation.drawio)
+
+当AC被分类为`e2e`或`both`时，E2E测试生成作为PM需求驱动流程（Workflow 1）的一部分自动触发。
+
+| # | 动作 | Agent | 输出 |
+|---|------|-------|------|
+| 1 | AC分类：AI分析每条AC → `service` / `e2e` / `both` | AC Extractor + Code Analyzer | 分类后的AC列表 |
+| 2 | 扫描`be-e2e-automation`仓库：索引可用steps、数据模板、已有模式 | Code Analyzer | Steps目录 + few-shot示例 |
+| 3 | 生成E2E测试文件（test + steps + data） | Test Generator | `.feature` + `.json` 文件 |
+| 4 | 修复优先3层质量过滤 | Quality Filter | 过滤 + 修复后的文件 |
+| 5 | 创建PR到`be-e2e-automation` | GitHub Client | Draft PR，标签 `@e2etest @service={name} @ai-generated` |
+
+**关键设计决策：**
+- Steps复用优先：优先使用已有steps，仅在无法覆盖时才生成新的
+- 新steps遵循`be-e2e-automation`规范（`@ignore` tag、参数文档）
+- 一次`@testgen confirm`可能产出两个repo的PR（service test repo + be-e2e-automation）
+- PR reviewer从`be-e2e-automation`的CODEOWNERS自动分配
+
+### 4.5 Workflow 5：Chaos测试
+
+> 📊 参见 [workflow-5-chaos-testing.drawio](diagrams/workflow-5-chaos-testing.drawio)
+
+| # | 动作 | Agent | 输出 |
+|---|------|-------|------|
+| 1 | 触发：`@bot chaos-report` | Datadog Client | 拉取服务依赖图 |
+| 2 | 分析依赖：按调用频率排序 | Traffic Analyzer | 排序后的依赖列表 |
+| 3 | 分析容错代码：检查circuit breaker、retry逻辑、fallback | Code Analyzer | 容错缺口报告 |
+| 4 | 按级别生成chaos场景 | Test Generator | 带`@chaos`标签的`.feature`文件 |
+| 5 | 质量过滤 | Quality Filter | 过滤后的文件 |
+| 6 | 创建PR | GitHub Client | Draft PR，标签 `@chaos @fault-injection` |
+
+**三个Chaos级别（按生产中发生频率排序）：**
+
+1. **网络故障** — 上游503/504、超时、连接拒绝 → 验证circuit breaker、重试、降级
+2. **数据异常** — 空响应、超大payload、字段缺失、类型不匹配 → 验证null安全处理、输入校验
+3. **并发竞争** — 重复请求、并发写入 → 验证幂等性、锁机制
+
+**实现方式：** Karate mock server（`karate-netty`）模拟故障上游响应，或使用服务feature flags实现更真实的测试。
 
 ---
 
@@ -326,6 +428,37 @@ analysis:
   annotations:
     controller: ["@RestController", "@Controller"]
     mapping: ["@RequestMapping", "@PostMapping", "@GetMapping", "@PutMapping", "@DeleteMapping"]
+
+# E2E测试配置
+e2e_config:
+  repo: traveloka/be-e2e-automation
+  domain_path: src/test/java/fpr
+  service_tag: fprops
+  shared_domains: [usr, pay, trp, common]
+
+# 流量驱动测试配置（替代全量扫描）
+traffic_analysis:
+  datadog:
+    api_key_env: DATADOG_API_KEY
+    app_key_env: DATADOG_APP_KEY
+    site: datadoghq.com
+    service_name: fprtckt
+    time_window_days: 7
+  top_n_endpoints: 20
+  pii_fields: [email, phone, name, address, creditCard]
+  business_criticality:
+    payment: 1.0
+    booking: 0.9
+    pricing: 0.8
+    search: 0.7
+    config: 0.2
+
+# Chaos测试配置
+chaos_config:
+  enabled: true
+  levels: [network_fault, data_anomaly, concurrency]
+  mock_approach: karate-netty
+  max_scenarios_per_dependency: 5
 ```
 
 ### 5.2 GitHub Integration
@@ -445,7 +578,7 @@ pr_received → analyzing → reviewed → generating → filtered → committed
 ```python
 @dataclass
 class RunState:
-    trigger_type: str  # "requirement" | "pr_change" | "scheduled_scan"
+    trigger_type: str  # "requirement" | "pr_change" | "traffic_driven" | "e2e" | "chaos"
     # ... 现有字段保留
     pr_number: Optional[int] = None          # PR驱动时设置
     code_analysis: Optional[dict] = None     # Code Analyzer结果
@@ -478,9 +611,18 @@ class RunState:
 - PRD-Code一致性校验
 - `@bot generate` 命令 → 生成测试push到PR
 
-**A-4: 定期扫描**
-- Cron触发全量分析
-- 覆盖率周报推送到Lark群聊
+**A-4: 流量驱动测试 + Chaos**
+- 集成Datadog APM + Logs API
+- 构建流量分析器（画像、访问模式、异常检测）
+- 用流量驱动测试生成替代每周全量扫描
+- 基于服务依赖图实现chaos测试生成
+- 实现trace回放的PII脱敏
+
+**A-5: E2E测试生成**
+- 扫描`be-e2e-automation`仓库，构建steps目录
+- AC分类（service / e2e / both）
+- 生成E2E测试含steps + data → PR到`be-e2e-automation`
+- E2E上下文的修复优先质量过滤
 
 ### Phase B: Multi-Agent演进
 
@@ -508,6 +650,10 @@ class RunState:
 3. **需求驱动**：PM从Lark发起 → 生成的测试 ≥60% 直接可用（不需要大量手动修改）
 4. **PR驱动**：Dev提PR → bot自动评论覆盖分析 → Dev可一键生成测试
 5. **测试质量**：生成的Karate测试通过Quality Filter 3层过滤
+6. **E2E测试生成**：能生成通过质量过滤的有效E2E `.feature`文件，提PR到`be-e2e-automation`
+7. **流量驱动**：流量分析准确识别Top N端点；生成的测试覆盖>80%高频参数组合
+8. **Chaos测试**：生成的chaos场景正确测试circuit breaker和fallback行为
+9. **质量过滤修复率**：≥50%初始失败的测试被LLM成功修复（现有syntax为0%，logic约30%）
 
 ### 量化目标
 
@@ -517,6 +663,9 @@ class RunState:
 | 每个需求的测试生成时间 | 手动2-3天 | 自动<30分钟 |
 | 生成测试可用率 | 未知 | ≥60% |
 | 上线前测试回归 | 手动 | 自动触发 |
+| 质量过滤通过率 | ~30%（大部分丢弃） | ≥70%（修复优先） |
+| E2E测试覆盖 | 0% 自动化 | ≥3个关键流程覆盖 |
+| 流量分析准确性 | N/A | Top 20端点准确识别 |
 
 ---
 
