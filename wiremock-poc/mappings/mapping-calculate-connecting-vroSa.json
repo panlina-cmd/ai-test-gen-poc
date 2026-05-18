@@ -1,0 +1,22 @@
+{
+  "id" : "95c1f12b-6640-3867-ad51-bf15885818ff",
+  "request" : {
+    "url" : "/calculate/connecting",
+    "method" : "POST",
+    "bodyPatterns" : [ {
+      "equalToJson" : "{\n    \"jsonrpc\": \"2.0\",\n    \"method\": \"calculateConnectingFare\",\n    \"id\": 1,\n    \"source\": \"wiremock-poc\",\n    \"params\": [\n      {\n        \"searchSpec\": {\n          \"currentTimeMillis\": 1716000000000,\n          \"userInterface\": \"MOBILE_APPS_ANDROID\",\n          \"searchSpecSeatPublishedClass\": \"ECONOMY\",\n          \"searchSpecCurrency\": \"IDR\",\n          \"numberOfSeats\": { \"numAdults\": 1, \"numChildren\": 0, \"numInfants\": 0 },\n          \"ticketIntegratorType\": \"REGULAR\",\n          \"locale\": \"id_ID\",\n          \"cookieId\": \"test-cookie-id\"\n        },\n        \"processingSpec\": {\n          \"profileFunnelSpec\": {\n            \"groupType\": \"TRAVELOKA\",\n            \"productType\": \"STANDALONE\",\n            \"profileName\": \"DEFAULT\"\n          },\n          \"userProfile\": {},\n          \"calculateLoyaltyPoint\": false,\n          \"completeInventoryFromOneProvider\": true,\n          \"sourceFunnel\": \"SEARCH\"\n        },\n        \"searchResultPerConnecting\": [\n          {\n            \"providerId\": \"GA_c\",\n            \"highestSeatPublishedClass\": \"ECONOMY\",\n            \"routes\": [\n              {\n                \"segments\": [\n                  {\n                    \"airlineId\": \"GA\",\n                    \"brandId\": \"GA\",\n                    \"flightCode\": \"GA-234\",\n                    \"sourceAirport\": \"CGK\",\n                    \"destinationAirport\": \"DPS\",\n                    \"subclass\": \"V\",\n                    \"farebasis\": \"VOWID\",\n                    \"departDate\": { \"month\": 6, \"day\": 15, \"year\": 2026 },\n                    \"arrivalDate\": { \"month\": 6, \"day\": 15, \"year\": 2026 },\n                    \"departTime\": { \"hour\": 8, \"minute\": 0 },\n                    \"arrivalTime\": { \"hour\": 10, \"minute\": 30 }\n                  }\n                ]\n              }\n            ],\n            \"providerFare\": {\n              \"adultFareBreakdown\": {\n                \"baseFare\": { \"currency\": \"IDR\", \"amount\": 800000 },\n                \"additionalFare\": { \"currency\": \"IDR\", \"amount\": 50000 },\n                \"totalFare\": { \"currency\": \"IDR\", \"amount\": 850000 }\n              }\n            }\n          }\n        ]\n      }\n    ]\n  }",
+      "ignoreArrayOrder" : true,
+      "ignoreExtraElements" : true
+    } ]
+  },
+  "response" : {
+    "status" : 200,
+    "bodyFileName" : "body-calculate-connecting-vroSa.json",
+    "headers" : {
+      "vary" : "accept-encoding",
+      "Date" : "Mon, 18 May 2026 07:40:36 GMT",
+      "Content-Type" : "application/json;charset=utf-8"
+    }
+  },
+  "uuid" : "95c1f12b-6640-3867-ad51-bf15885818ff"
+}

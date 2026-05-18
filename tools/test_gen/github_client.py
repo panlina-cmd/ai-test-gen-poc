@@ -36,7 +36,13 @@ class FakePR:
     files: list[dict[str, str]] = field(default_factory=list)
     is_draft: bool = True
     commits: list[dict[str, str]] = field(default_factory=list)
-    comments: list[str] = field(default_factory=list)
+    # Comments are stored as ``{id, body}`` so update_pr_comment can target one.
+    comments: list[dict[str, Any]] = field(default_factory=list)
+    # For PRs seeded into the mock from outside (e.g. webhook tests).
+    head_sha: Optional[str] = None
+    base_sha: Optional[str] = None
+    diff: Optional[str] = None
+    changed_files: list[dict[str, Any]] = field(default_factory=list)
 
 
 # ─────────────────────────── mock backend ────────────────────────────────
@@ -126,8 +132,78 @@ class _MockBackend:
         pr = self._prs.get(pr_number)
         if pr is None:
             raise GithubClientError(f"unknown PR #{pr_number}")
-        pr.comments.append(body)
-        return {"pr_number": pr_number, "comment_index": len(pr.comments) - 1}
+        comment_id = len(pr.comments) + 1
+        pr.comments.append({"id": comment_id, "body": body})
+        return {
+            "pr_number": pr_number,
+            "comment_id": comment_id,
+            "comment_index": comment_id - 1,
+        }
+
+    def update_pr_comment(
+        self, *, pr_number: int, comment_id: int, body: str,
+    ) -> dict[str, Any]:
+        pr = self._prs.get(pr_number)
+        if pr is None:
+            raise GithubClientError(f"unknown PR #{pr_number}")
+        for c in pr.comments:
+            if c["id"] == comment_id:
+                c["body"] = body
+                return {"pr_number": pr_number, "comment_id": comment_id}
+        raise GithubClientError(f"unknown comment {comment_id} on PR #{pr_number}")
+
+    def get_pr(self, *, pr_number: int) -> dict[str, Any]:
+        pr = self._prs.get(pr_number)
+        if pr is None:
+            raise GithubClientError(f"unknown PR #{pr_number}")
+        return {
+            "number": pr.number,
+            "title": pr.title,
+            "body": pr.body,
+            "branch": pr.branch,
+            "is_draft": pr.is_draft,
+            "head_sha": pr.head_sha or (pr.commits[-1]["sha"] if pr.commits else None),
+            "base_sha": pr.base_sha,
+            "files": list(pr.changed_files),
+            "pr_url": f"https://github.com/{self.repo_name}/pull/{pr.number}",
+        }
+
+    def get_pr_diff(self, *, pr_number: int) -> str:
+        pr = self._prs.get(pr_number)
+        if pr is None:
+            raise GithubClientError(f"unknown PR #{pr_number}")
+        if pr.diff is not None:
+            return pr.diff
+        # Synthesize a tiny diff from any committed files so callers can
+        # still smoke-test the analyzer in mock mode.
+        parts: list[str] = []
+        for f in pr.changed_files or []:
+            patch = f.get("patch", "")
+            parts.append(f"diff --git a/{f['filename']} b/{f['filename']}\n{patch}")
+        return "\n".join(parts)
+
+    # Test/seed helpers — never exposed in real backend.
+    def seed_pr(
+        self,
+        *,
+        pr_number: int,
+        title: str = "",
+        body: str = "",
+        branch: str = "feature",
+        head_sha: Optional[str] = None,
+        base_sha: Optional[str] = None,
+        diff: Optional[str] = None,
+        changed_files: Optional[list[dict[str, Any]]] = None,
+    ) -> FakePR:
+        pr = FakePR(
+            number=pr_number, branch=branch, title=title, body=body,
+            head_sha=head_sha or self._fake_sha("head", str(pr_number)),
+            base_sha=base_sha or self._fake_sha("base", str(pr_number)),
+            diff=diff,
+            changed_files=list(changed_files or []),
+        )
+        self._prs[pr_number] = pr
+        return pr
 
 
 # ─────────────────────────── real backend ────────────────────────────────
@@ -244,6 +320,65 @@ class _RealBackend:
         comment = pr.create_comment(body)
         return {"pr_number": pr_number, "comment_id": comment.id}
 
+    def update_pr_comment(
+        self, *, pr_number: int, comment_id: int, body: str,
+    ) -> dict[str, Any]:
+        issue = self._repo.get_issue(pr_number)
+        try:
+            comment = issue.get_comment(comment_id)
+            comment.edit(body)
+        except Exception as exc:
+            raise GithubClientError(
+                f"update_pr_comment({pr_number}, {comment_id}) failed: {exc}"
+            ) from exc
+        return {"pr_number": pr_number, "comment_id": comment_id}
+
+    def get_pr(self, *, pr_number: int) -> dict[str, Any]:
+        pr = self._repo.get_pull(pr_number)
+        files = [
+            {
+                "filename": f.filename,
+                "status": f.status,
+                "additions": f.additions,
+                "deletions": f.deletions,
+                "patch": getattr(f, "patch", "") or "",
+            }
+            for f in pr.get_files()
+        ]
+        return {
+            "number": pr.number,
+            "title": pr.title,
+            "body": pr.body or "",
+            "branch": pr.head.ref,
+            "is_draft": pr.draft,
+            "head_sha": pr.head.sha,
+            "base_sha": pr.base.sha,
+            "files": files,
+            "pr_url": pr.html_url,
+        }
+
+    def get_pr_diff(self, *, pr_number: int) -> str:
+        # PyGithub exposes individual file patches but not the unified diff
+        # blob; fetch <html_url>.diff via the URL it returns.
+        import urllib.request
+        pr = self._repo.get_pull(pr_number)
+        token = os.environ.get("GITHUB_TOKEN", "")
+        req = urllib.request.Request(
+            f"{pr.html_url}.diff",
+            headers={
+                "Accept": "application/vnd.github.v3.diff",
+                "Authorization": f"token {token}",
+                "User-Agent": "ai-test-gen-poc",
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                return resp.read().decode("utf-8", errors="replace")
+        except Exception as exc:
+            raise GithubClientError(
+                f"get_pr_diff({pr_number}) failed: {exc}"
+            ) from exc
+
 
 # ─────────────────────────── public facade ────────────────────────────────
 
@@ -267,4 +402,46 @@ def reset_for_tests() -> None:
     _singleton = None
 
 
-__all__ = ["get_client", "reset_for_tests", "is_mock_mode", "GithubClientError"]
+# ─────────────────────────── sticky comments ────────────────────────────────
+
+
+def upsert_pr_comment(
+    *, pr_number: int, marker: str, body: str,
+) -> dict[str, Any]:
+    """Update an existing PR comment containing ``marker``, or create one.
+
+    Real backend: lists issue comments via PyGithub, looks for ``marker``,
+    edits the first match. Mock backend: same logic against in-memory PR.
+    The ``marker`` should be embedded in ``body`` too (e.g. as an HTML
+    comment ``<!-- ai-test-gen:pr-report -->``).
+    """
+    client = get_client()
+    if is_mock_mode():
+        pr = client._prs.get(pr_number)  # type: ignore[attr-defined]
+        if pr is None:
+            raise GithubClientError(f"unknown PR #{pr_number}")
+        for c in pr.comments:
+            if marker in c["body"]:
+                c["body"] = body
+                return {"pr_number": pr_number, "comment_id": c["id"], "created": False}
+        return {**client.add_pr_comment(pr_number=pr_number, body=body), "created": True}
+
+    # Real backend: walk issue comments looking for marker.
+    issue = client._repo.get_issue(pr_number)  # type: ignore[attr-defined]
+    for c in issue.get_comments():
+        if c.body and marker in c.body:
+            try:
+                c.edit(body)
+            except Exception as exc:
+                raise GithubClientError(
+                    f"upsert_pr_comment: edit failed: {exc}"
+                ) from exc
+            return {"pr_number": pr_number, "comment_id": c.id, "created": False}
+    new = client.add_pr_comment(pr_number=pr_number, body=body)
+    return {**new, "created": True}
+
+
+__all__ = [
+    "get_client", "reset_for_tests", "is_mock_mode", "upsert_pr_comment",
+    "GithubClientError",
+]

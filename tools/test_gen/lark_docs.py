@@ -204,6 +204,173 @@ def _fetch_via_api(token: str, kind: str, url: str) -> dict[str, Any]:
     }
 
 
+# ────────────────────────────── Gherkin doc builder ───────────────────────
+
+
+def build_gherkin_doc(
+    prd_title: str,
+    acs: list[dict[str, Any]],
+) -> str:
+    """Build a complete Gherkin Feature document from extracted ACs.
+
+    Returns a formatted string like:
+        Feature: Campaign Apply 接口改造
+          Scenario: AC1 — 正常申请 flight campaign
+            Given ...
+            When ...
+            Then ...
+    """
+    lines = [f"Feature: {prd_title}", ""]
+    for ac in acs:
+        ac_id = ac.get("id", "?")
+        # Use the 'then' as a short scenario title
+        then_text = (ac.get("then") or "").split("\n")[0]
+        scenario_title = f"{ac_id} — {then_text}" if then_text else ac_id
+        source = ac.get("source", "prd")
+        source_tag = "@code-analysis" if source == "code_analysis" else "@prd"
+        test_type_tag = f"@{ac.get('test_type', 'service_test')}"
+
+        lines.append(f"  {source_tag} {test_type_tag}")
+        lines.append(f"  Scenario: {scenario_title}")
+        if ac.get("given"):
+            lines.append(f"    Given {ac['given']}")
+        if ac.get("when"):
+            lines.append(f"    When {ac['when']}")
+        if ac.get("then"):
+            for i, then_line in enumerate(ac["then"].split("\n")):
+                kw = "Then" if i == 0 else "And"
+                lines.append(f"    {kw} {then_line.strip()}")
+        lines.append("")
+    return "\n".join(lines)
+
+
+# ────────────────────────────── Wiki sub-page creation ───────────────────
+
+
+def create_wiki_subpage(
+    parent_wiki_token: str,
+    title: str,
+    markdown_body: str,
+) -> dict[str, str]:
+    """Create a sub-page under a parent wiki node via Lark Open API.
+
+    Returns {"wiki_token": "...", "url": "https://..."}.
+    Raises LarkDocsError on failure.
+
+    If POC_USE_FIXTURE_PRD=1 (fixture mode), returns a mock result.
+    """
+    if is_fixture_mode():
+        return {
+            "wiki_token": "mock_wiki_subpage_token",
+            "url": f"https://traveloka.sg.larksuite.com/wiki/mock_wiki_subpage_token",
+        }
+
+    import httpx
+
+    bearer = _tenant_token()
+    headers = {"Authorization": f"Bearer {bearer}", "Content-Type": "application/json"}
+
+    # Step 1: Get space_id from parent node
+    r = httpx.get(
+        f"{LARK_BASE}/wiki/v2/spaces/get_node",
+        params={"token": parent_wiki_token},
+        headers=headers,
+        timeout=10.0,
+    )
+    r.raise_for_status()
+    data = r.json()
+    if data.get("code") != 0:
+        raise LarkDocsError(f"wiki get_node for parent: {data}")
+    node = data.get("data", {}).get("node", {})
+    space_id = node.get("space_id")
+    if not space_id:
+        raise LarkDocsError(f"parent wiki node has no space_id: {data}")
+
+    # Step 2: Create sub-page node under parent
+    create_body = {
+        "space_id": space_id,
+        "parent_node_token": parent_wiki_token,
+        "obj_type": "docx",
+        "title": title,
+    }
+    r2 = httpx.post(
+        f"{LARK_BASE}/wiki/v2/spaces/{space_id}/nodes",
+        headers=headers,
+        json=create_body,
+        timeout=15.0,
+    )
+    r2.raise_for_status()
+    create_data = r2.json()
+    if create_data.get("code") != 0:
+        raise LarkDocsError(f"wiki create node: {create_data}")
+    new_node = create_data.get("data", {}).get("node", {})
+    new_wiki_token = new_node.get("node_token", "")
+    obj_token = new_node.get("obj_token", "")
+
+    # Step 3: Write content to the docx via blocks API (markdown-like)
+    _write_docx_content(obj_token, markdown_body, headers)
+
+    host = LARK_BASE.replace("/open-apis", "").replace("https://open.", "https://")
+    if "larksuite" not in host:
+        host = "https://traveloka.sg.larksuite.com"
+    url = f"{host}/wiki/{new_wiki_token}"
+
+    return {"wiki_token": new_wiki_token, "url": url}
+
+
+def _write_docx_content(doc_token: str, markdown_body: str, headers: dict) -> None:
+    """Write plain-text content blocks into a docx document.
+
+    Uses the docx/v1 block API to insert text blocks.
+    For simplicity, we write the whole Gherkin doc as a single code block.
+    """
+    import httpx
+
+    # Get document's root block id
+    r = httpx.get(
+        f"{LARK_BASE}/docx/v1/documents/{doc_token}",
+        headers=headers,
+        timeout=10.0,
+    )
+    r.raise_for_status()
+    doc_data = r.json()
+    if doc_data.get("code") != 0:
+        raise LarkDocsError(f"docx get document: {doc_data}")
+    document = doc_data.get("data", {}).get("document", {})
+    revision_id = document.get("revision_id", 1)
+
+    # Insert a code block with the Gherkin content
+    body = {
+        "children": [
+            {
+                "block_type": 14,  # code block
+                "code": {
+                    "style": {"language": 1},  # PlainText
+                    "elements": [
+                        {
+                            "text_run": {
+                                "content": markdown_body,
+                            }
+                        }
+                    ],
+                },
+            }
+        ],
+        "index": 0,
+    }
+    r2 = httpx.post(
+        f"{LARK_BASE}/docx/v1/documents/{doc_token}/blocks/{doc_token}/children",
+        headers=headers,
+        json=body,
+        params={"document_revision_id": revision_id},
+        timeout=20.0,
+    )
+    r2.raise_for_status()
+    result = r2.json()
+    if result.get("code") != 0:
+        raise LarkDocsError(f"docx create block: {result}")
+
+
 if __name__ == "__main__":
     os.environ.setdefault("POC_USE_FIXTURE_PRD", "1")
     doc = fetch_lark_doc("https://traveloka.sg.larksuite.com/wiki/RBB4w5jdLiVytEkWMJelj6xWgFZ")

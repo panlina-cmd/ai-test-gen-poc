@@ -64,7 +64,9 @@ prompt_hints: |
 code_paths:
   repo_root: ~/IdeaProjects/fpr-fprtckt
   controllers_glob:
-    - "fpc-*/src/main/java/**/*Controller.java"
+    - "fpc-*-impl/src/main/java/**/*Controller.java"
+    - "fpc-*-impl/src/main/java/**/*ControllerImpl.java"
+    - "fpc-*-impl/src/main/java/**/*ApiController.java"
     - "sdk/fpc-*-api/src/main/java/**/*Controller.java"
   api_interfaces_glob:
     - "sdk/fpc-*-api/src/main/java/**/*Api.java"
@@ -76,3 +78,26 @@ code_paths:
     - "@PutMapping"
     - "@DeleteMapping"
     - "@PatchMapping"
+  # Call chain tracer (tools/test_gen/call_chain.py) — Controller -> Service / Feign / Repo
+  service_layer_glob:
+    - "fpc-*-impl/src/main/java/**/*Service.java"
+    - "fpc-*-impl/src/main/java/**/*ServiceImpl.java"
+    - "sdk/fpc-*/src/main/java/**/*Service.java"
+  feign_clients_glob:
+    - "sdk/fpc-*-client/src/main/java/**/*Client.java"
+    - "sdk/fpc-*-client/src/main/java/**/*ClientApi.java"
+    - "sdk/fpc-*-client/src/main/java/**/*ClientJsonApi.java"
+  repository_glob:
+    - "fpc-*-impl/src/main/java/**/*Mapper.java"
+    - "fpc-*-impl/src/main/java/**/*Repository.java"
+    - "fpc-*-impl/src/main/java/**/*Accessor.java"
+    - "sdk/fpc-*/src/main/java/**/*Accessor.java"
+
+# Real request/response samples recorded via wiremock-poc (context-only, not replayed).
+# Picker: tools/test_gen/payload_samples.py
+payload_samples:
+  mappings_dir: "wiremock-poc/mappings"
+  recordings_dir: "wiremock-poc/recordings"
+
+# NC Pricing Rules knowledge layer (new)
+nc_rules_path: "service-test/service/fprtckt/test-infrastructure/data/localstack/s3/fpr-fprncr-ncrules-ap-southeast-1-354767975881-1261884dfe321f69/fpc.pricingNCRules"

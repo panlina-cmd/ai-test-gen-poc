@@ -45,6 +45,7 @@ COMMAND_NAMES = (
     "extract",
     "analyze",
     "retry",
+    "clarify",
     "edit",
     "confirm",
     "refine",
@@ -52,6 +53,9 @@ COMMAND_NAMES = (
     "status",
     "help",
     "reset",
+    "genrules",
+    "genspec",
+    "regression",
 )
 
 # Anything we don't recognise (or messages that aren't @-mentions of us)
@@ -67,17 +71,21 @@ class Command:
 
 @dataclass
 class Reply:
-    text: str               # markdown body posted into the chat
+    text: str               # markdown body (fallback for text-only sends)
     run_id: Optional[str] = None
     is_error: bool = False
+    card: Optional[dict[str, Any]] = None  # pre-built card JSON (takes priority)
     sync_ack: dict[str, Any] = field(default_factory=lambda: {"code": 0})
 
     def to_lark_card(self) -> dict[str, Any]:
         """Convert the reply to a Lark Interactive Card (msg_type=interactive).
 
-        Cards render markdown properly. Long content is split into multiple
-        elements (each ≤3500 chars) to avoid Lark's per-element truncation.
+        If self.card is already set (pre-built), return it directly.
+        Otherwise, build a generic card from self.text markdown.
         """
+        if self.card:
+            return self.card
+
         header_color = "red" if self.is_error else "blue"
         title = "❌ Error" if self.is_error else "🤖 AI Test Gen"
 
@@ -183,6 +191,46 @@ def reset_for_tests() -> None:
 _MENTION_TOKEN_RE = re.compile(r"@_user_\d+\s*")
 
 
+def _parse_extract_args(raw: str) -> tuple[Optional[str], Optional[int], Optional[str]]:
+    """Parse ``extract`` command tail into ``(url, pr_number, repo)``.
+
+    Accepted forms (all positional ordering tolerant):
+      ``<url>``
+      ``<url> --pr 123``                       -> repo=None
+      ``<url> --pr owner/repo#123``            -> repo="owner/repo"
+      ``--pr 123 <url>``                       -> also OK
+    """
+    if not raw:
+        return None, None, None
+    tokens = raw.split()
+    url: Optional[str] = None
+    pr_number: Optional[int] = None
+    repo: Optional[str] = None
+    i = 0
+    while i < len(tokens):
+        tok = tokens[i]
+        if tok == "--pr" and i + 1 < len(tokens):
+            spec = tokens[i + 1]
+            if "#" in spec:
+                repo, _, num = spec.partition("#")
+                try:
+                    pr_number = int(num)
+                except ValueError:
+                    pass
+            else:
+                try:
+                    pr_number = int(spec)
+                except ValueError:
+                    pass
+            i += 2
+            continue
+        # First non-flag token is the URL.
+        if url is None and ("http://" in tok or "https://" in tok or "larksuite" in tok or "/wiki/" in tok or "/docx/" in tok):
+            url = tok
+        i += 1
+    return url, pr_number, repo
+
+
 def _extract_text(message: dict[str, Any]) -> str:
     """Pull the plain text out of an im.message.receive_v1 payload."""
     content_str = message.get("content") or "{}"
@@ -269,43 +317,89 @@ def _footer(run_id: Optional[str]) -> str:
     return f"\n\n_run: `{run_id}`_"
 
 
-def format_extract_reply(result: dict[str, Any]) -> str:
+def _build_card(title: str, color: str, elements: list[dict[str, Any]]) -> dict[str, Any]:
+    """Build a Lark Interactive Card structure."""
+    return {
+        "header": {
+            "title": {"tag": "plain_text", "content": title},
+            "template": color,
+        },
+        "elements": elements,
+    }
+
+
+def _plain_text_fallback_extract(result: dict[str, Any]) -> str:
+    """Plain text fallback for extract reply (used by mock/test outbox)."""
+    acs = result.get("extracted_acs", []) or []
+    lines = [f"Extract complete — {len(acs)} ACs"]
+    for a in acs:
+        lines.append(f"  {a.get('id','?')}: Given {a.get('given','')} When {a.get('when','')} Then {a.get('then','')}")
+    return "\n".join(lines)
+
+
+def format_extract_reply(result: dict[str, Any]) -> Reply:
+    """Format extract reply as a structured Lark Card with proper layout."""
     acs = result.get("extracted_acs", []) or []
     low = [a for a in acs if a.get("needs_clarification")]
-    lines = [
-        f"🧾 **Extract complete — {len(acs)} ACs**",
-    ]
+
+    elements: list[dict[str, Any]] = []
+
+    # Summary section
+    summary_lines = [f"**Extract complete — {len(acs)} ACs**"]
     if result.get("summary"):
-        lines.append("")
-        lines.append(f"_{result['summary']}_")
-    lines.append("")
+        summary_lines.append(f"_{result['summary']}_")
+    elements.append({"tag": "markdown", "content": "\n".join(summary_lines)})
+    elements.append({"tag": "hr"})
+
+    # Each AC as a structured block
     for a in acs:
-        gist = (a.get("then") or a.get("when") or "").replace("\n", " ")
-        if len(gist) > 120:
-            gist = gist[:117] + "…"
         conf = a.get("confidence")
         conf_s = f"{conf:.0%}" if isinstance(conf, (int, float)) else "?"
         t_type = a.get("test_type", "?")
         source = a.get("source", "prd")
         source_icon = "📋" if source == "prd" else "🔍"
         icon = "🟢" if isinstance(conf, (int, float)) and conf >= 0.8 else "🟡"
-        lines.append(f"{icon}{source_icon} **{a.get('id','?')}** [{t_type}] conf={conf_s}")
-        lines.append(f"    {gist}")
+        ac_id = a.get("id", "?")
+
+        given = (a.get("given") or "").replace("\n", " ")
+        when = (a.get("when") or "").replace("\n", " ")
+        then = (a.get("then") or "").replace("\n", " ")
+
+        ac_block = (
+            f"{icon}{source_icon} **{ac_id}** · {t_type} · conf={conf_s}\n"
+            f"**Given** {given}\n"
+            f"**When** {when}\n"
+            f"**Then** {then}"
+        )
+        elements.append({"tag": "markdown", "content": ac_block})
+        elements.append({"tag": "hr"})
+
+    # Low confidence warnings
     if low:
-        lines.append("")
-        lines.append("⚠️ **Low-confidence ACs need clarification:**")
+        warn_lines = ["⚠️ **Low-confidence ACs need clarification:**"]
         for a in low:
             q = a.get("clarification_question") or "(no question)"
-            lines.append(f"- **{a.get('id','?')}**: {q}")
-    lines.append("")
-    lines.append(
-        "Reply `@testgen confirm` to proceed, "
-        "`@testgen edit AC<N> <description>` to modify an AC, "
-        "or `@testgen retry` after editing the PRD."
+            warn_lines.append(f"• **{a.get('id','?')}**: {q}")
+        elements.append({"tag": "markdown", "content": "\n".join(warn_lines)})
+        elements.append({"tag": "hr"})
+
+    # Actions
+    elements.append({"tag": "markdown", "content": (
+        "`@testgen confirm` — proceed to generate tests\n"
+        "`@testgen clarify <instruction>` — add/modify/remove ACs\n"
+        "`@testgen retry` — re-extract after editing PRD\n\n"
+        "⚠️ _请在本条消息下 **回复(Reply)** 发送后续命令_"
+    )})
+
+    run_id = result.get("run_id")
+    if run_id:
+        elements.append({"tag": "markdown", "content": f"_run: `{run_id}`_"})
+
+    return Reply(
+        text=_plain_text_fallback_extract(result),
+        run_id=run_id,
+        card=_build_card("🧾 Extract Complete", "blue", elements),
     )
-    lines.append("")
-    lines.append("⚠️ _请在本条消息下 **回复(Reply)** 发送后续命令，不要在群里单独发新消息。_")
-    return "\n".join(lines) + _footer(result.get("run_id"))
 
 
 def format_analyze_reply(result: dict[str, Any]) -> str:
@@ -360,11 +454,14 @@ def format_edit_reply(result: dict[str, Any]) -> str:
     acs = result.get("acs", [])
     lines.append(f"**Current ACs ({len(acs)}):**")
     for a in acs:
-        gist = (a.get("then") or a.get("when") or "").replace("\n", " ")
-        if len(gist) > 120:
-            gist = gist[:117] + "…"
         icon = "✏️" if a.get("id") == ac_id else "·"
-        lines.append(f"{icon} **{a.get('id','?')}**: {gist}")
+        given = (a.get("given") or "").replace("\n", " ")
+        when = (a.get("when") or "").replace("\n", " ")
+        then = (a.get("then") or "").replace("\n", " ")
+        lines.append(f"{icon} **{a.get('id','?')}**")
+        lines.append(f"    **Given** {given}")
+        lines.append(f"    **When** {when}")
+        lines.append(f"    **Then** {then}")
     lines.append("")
     lines.append(
         "Reply `@testgen confirm` to proceed, "
@@ -372,6 +469,44 @@ def format_edit_reply(result: dict[str, Any]) -> str:
     )
     lines.append("")
     lines.append("⚠️ _请在本条消息下 **回复(Reply)** 发送后续命令，不要在群里单独发新消息。_")
+    return "\n".join(lines) + _footer(result.get("run_id"))
+
+
+def format_clarify_reply(result: dict) -> str:
+    lines = [f"✏️ **理解：{result.get('understanding', '?')}**", ""]
+
+    changes = result.get("changes", [])
+    if changes:
+        lines.append("**变更：**")
+        for c in changes:
+            icon = {"added": "🆕", "modified": "✏️", "deleted": "🗑️"}.get(c.get("action"), "·")
+            lines.append(f"{icon} **{c.get('ac_id', '?')}**: {c.get('detail', '')}")
+        lines.append("")
+
+    acs = result.get("acs", [])
+    lines.append(f"**当前 ACs ({len(acs)})：**")
+    for a in acs:
+        change = next((c for c in changes if c.get("ac_id") == a.get("id")), None)
+        icon = {"added": "🆕", "modified": "✏️"}.get(change.get("action") if change else None, "·")
+        given = (a.get("given") or "").replace("\n", " ")
+        when = (a.get("when") or "").replace("\n", " ")
+        then = (a.get("then") or "").replace("\n", " ")
+        lines.append(f"{icon} **{a.get('id', '?')}**")
+        lines.append(f"    **Given** {given}")
+        lines.append(f"    **When** {when}")
+        lines.append(f"    **Then** {then}")
+
+    for c in changes:
+        if c.get("action") == "deleted":
+            lines.append(f"🗑️ ~~**{c.get('ac_id', '?')}**~~: {c.get('detail', '')}")
+
+    lines.append("")
+    lines.append(
+        "Reply `@testgen confirm` to proceed, "
+        "`@testgen clarify <instruction>` to make more changes."
+    )
+    lines.append("")
+    lines.append("⚠️ _请在本条消息下 **回复(Reply)** 发送后续命令。_")
     return "\n".join(lines) + _footer(result.get("run_id"))
 
 
@@ -388,6 +523,8 @@ def format_confirm_reply(result: dict[str, Any]) -> str:
         f"Scenarios in → out: {summ.get('input_count','?')} → {summ.get('output_count','?')}  •  "
         f"Pass rate: {summ.get('pass_rate','?')}",
     ]
+    if result.get("gherkin_doc_url"):
+        lines.append(f"📄 AC Doc: {result['gherkin_doc_url']}")
     if fr.get("syntax", {}).get("dropped"):
         lines.append("")
         lines.append("**Filter — dropped (syntax):**")
@@ -492,18 +629,29 @@ def format_status_reply(result: dict[str, Any]) -> str:
 HELP_TEXT = (
     "🤖 **AI Test Gen — commands**\n"
     "\n"
+    "**── PRD → Karate tests workflow ──**\n"
+    "- `@testgen extract <Lark URL> [--pr <num>]` — start a new run; pull ACs from the PRD\n"
+    "- `@testgen retry` — re-run AC extraction\n"
+    "- `@testgen clarify <instruction>` — modify ACs using natural language\n"
+    "- `@testgen confirm` — generate Karate tests, open Draft PR\n"
+    "- `@testgen refine <feedback>` — apply reviewer feedback to the PR\n"
+    "- `@testgen finalize` — convert Draft PR to Ready for review\n"
+    "- `@testgen status` — show the current state\n"
+    "- `@testgen reset` — abandon the current run\n"
+    "\n"
+    "**── YAML Spec generation (design doc §5/§8) ──**\n"
+    "- `@testgen genspec <Lark PRD URL>` — generate feature test YAML spec "
+    "(verify_requirement + regression + boundary scenarios)\n"
+    "- `@testgen regression [endpoint]` — generate regression YAML spec "
+    "(replay + snapshot assertions from recorded traffic)\n"
+    "- `@testgen genrules <CURRENCY>` — generate NC pricing rules test cases\n"
+    "\n"
+    "**── Other ──**\n"
     "- `@testgen analyze` — scan codebase for API coverage gaps\n"
-    "- `@testgen extract <Lark URL>` — start a new run; pull ACs from the PRD\n"
-    "- `@testgen retry` — re-run AC extraction (after you've edited the PRD)\n"
-    "- `@testgen edit AC<N> <description>` — modify a specific AC before confirming\n"
-    "- `@testgen confirm` — generate Karate tests, run filters, open Draft PR\n"
-    "- `@testgen refine <feedback>` — apply reviewer feedback to the PR (max 10×)\n"
-    "- `@testgen finalize` — convert the Draft PR to Ready for review\n"
-    "- `@testgen status` — show the current state of the run in this thread\n"
-    "- `@testgen reset` — abandon the current run; frees the thread\n"
     "- `@testgen help` — this message\n"
     "\n"
-    "Each thread holds at most one active run."
+    "Each thread holds at most one active run (extract→finalize workflow).\n"
+    "genspec / regression / genrules are one-shot — no active run needed."
 )
 
 
@@ -579,7 +727,6 @@ def dispatch(
                   "Check service startup logs."),
             is_error=True,
         )
-    del sender_open_id  # not needed in Phase 1; kept for future audit logging
 
     run = None  # bound to the active run (if any) once we look it up
 
@@ -592,17 +739,63 @@ def dispatch(
             return Reply(text=format_analyze_reply(result))
 
         if command.name == "extract":
-            url = command.args[0] if command.args else ""
+            raw_arg = command.args[0] if command.args else ""
+            url, pr_number, repo = _parse_extract_args(raw_arg)
             if not url:
                 return Reply(
-                    text="❌ Missing URL. Use `@testgen extract <Lark URL>`.",
+                    text=(
+                        "❌ Missing URL. Use `@testgen extract <Lark URL> "
+                        "[--pr <number> | --pr <owner/repo#number>]`."
+                    ),
                     is_error=True,
                 )
+            # Auto-reset existing run in this thread so user doesn't have to manually reset
+            if thread_id:
+                existing = store.find_active_run_by_thread(thread_id)
+                if existing is not None:
+                    log.info("auto-resetting run %s for new extract in thread %s", existing.run_id, thread_id)
+                    service._cancel_run(store, existing.run_id)
             result = service._create_run(
                 store, domain_context,
                 lark_doc_url=url, thread_id=thread_id,
+                requester=sender_open_id,
+                pr_number=pr_number, repo=repo,
             )
-            return Reply(text=format_extract_reply(result), run_id=result.get("run_id"))
+            return format_extract_reply(result)
+
+        if command.name == "genrules":
+            raw_arg = command.args[0] if command.args else ""
+            result = service._generate_rules_tests(
+                store, domain_context, currency=raw_arg, thread_id=thread_id,
+            )
+            return Reply(text=result["reply_text"], run_id=result.get("run_id"))
+
+        if command.name == "genspec":
+            # genspec <Lark URL> [--pr <diff_text>]
+            raw_arg = command.args[0] if command.args else ""
+            if not raw_arg:
+                return Reply(
+                    text="Usage: `@testgen genspec <Lark PRD URL>`\n"
+                         "Generates a YAML test spec from the PRD.",
+                    is_error=True,
+                )
+            url, _, _ = _parse_extract_args(raw_arg)
+            if not url:
+                url = raw_arg.strip()
+            result = service._generate_feature_spec(
+                store, domain_context, lark_doc_url=url, thread_id=thread_id,
+            )
+            return Reply(text=result["reply_text"])
+
+        if command.name == "regression":
+            # regression [endpoint_filter]
+            raw_arg = command.args[0] if command.args else ""
+            result = service._generate_regression_spec(
+                store, domain_context,
+                endpoint_filter=raw_arg.strip(),
+                thread_id=thread_id,
+            )
+            return Reply(text=result["reply_text"])
 
         # Every other command needs an active run for this thread.
         # In regular groups, thread replies may have root_id instead of
@@ -612,10 +805,19 @@ def dispatch(
             run = store.find_active_run_by_thread(thread_id)
         if run is None and chat_id and chat_id != thread_id:
             run = store.find_active_run_by_thread(chat_id)
+        # Last resort: match by sender — handles the case where user sends
+        # a follow-up as a new top-level message instead of replying in-thread.
+        if run is None and sender_open_id:
+            run = store.find_active_run_by_requester(sender_open_id, chat_id)
+            if run:
+                log.info(
+                    "matched run %s via sender fallback (sender=%s, thread_id=%s)",
+                    run.run_id, sender_open_id, thread_id,
+                )
         if run is None and command.name != "unknown":
             log.info(
-                "no active run found for thread_id=%s chat_id=%s",
-                thread_id, chat_id,
+                "no active run found for thread_id=%s chat_id=%s sender=%s",
+                thread_id, chat_id, sender_open_id,
             )
             return Reply(
                 text=(
@@ -627,8 +829,18 @@ def dispatch(
 
         if command.name == "retry":
             result = service._retry_run(store, domain_context, run.run_id)
-            text = format_extract_reply(result)
-            return Reply(text=text, run_id=result.get("run_id"))
+            return format_extract_reply(result)
+
+        if command.name == "clarify":
+            pm_text = command.args[0] if command.args else ""
+            if not pm_text:
+                return Reply(
+                    text="❌ Usage: `@testgen clarify <instruction>`\n"
+                         "Example: `@testgen clarify 加一个边界场景：金额为0时应返回400`",
+                    is_error=True,
+                )
+            result = service._clarify_acs(store, domain_context, run.run_id, pm_text=pm_text)
+            return Reply(text=format_clarify_reply(result), run_id=result.get("run_id"))
 
         if command.name == "edit":
             raw_arg = command.args[0] if command.args else ""
@@ -958,7 +1170,7 @@ __all__ = [
     "configure", "reset_for_tests",
     "parse_command", "dispatch",
     "handle_event", "handle_event_sync", "handle_event_async",
-    "format_extract_reply", "format_edit_reply", "format_confirm_reply", "format_refine_reply",
+    "format_extract_reply", "format_edit_reply", "format_clarify_reply", "format_confirm_reply", "format_refine_reply",
     "format_finalize_reply", "format_status_reply",
     "format_help_reply", "format_reset_reply", "format_unknown_reply",
     "format_error_reply",

@@ -1,0 +1,22 @@
+{
+  "id" : "b83e417a-da6d-343a-abcc-651155547b8b",
+  "request" : {
+    "url" : "/calculate/connecting/agentfare",
+    "method" : "POST",
+    "bodyPatterns" : [ {
+      "equalToJson" : "{\n    \"searchSpec\": {\n      \"currentTimeMillis\": 1716000000000,\n      \"userInterface\": \"DESKTOP_WEB\",\n      \"searchSpecSeatPublishedClass\": \"ECONOMY\",\n      \"searchSpecCurrency\": \"IDR\",\n      \"numberOfSeats\": { \"numAdults\": 1, \"numChildren\": 0, \"numInfants\": 0 },\n      \"ticketIntegratorType\": \"REGULAR\",\n      \"tripType\": \"ONEWAY\",\n      \"locale\": \"id_ID\"\n    },\n    \"processingSpec\": {\n      \"profileFunnelSpec\": {\n        \"groupType\": \"TRAVELOKA\",\n        \"productType\": \"STANDALONE\"\n      },\n      \"calculateLoyaltyPoint\": false,\n      \"completeInventoryFromOneProvider\": false,\n      \"sourceFunnel\": \"SEARCH\"\n    },\n    \"searchResultPerConnecting\": [],\n    \"conversionTableId\": -1\n  }",
+      "ignoreArrayOrder" : true,
+      "ignoreExtraElements" : true
+    } ]
+  },
+  "response" : {
+    "status" : 200,
+    "bodyFileName" : "body-calculate-connecting-agentfare-r38MV.txt",
+    "headers" : {
+      "vary" : "accept-encoding",
+      "Date" : "Mon, 18 May 2026 07:40:37 GMT",
+      "Content-Type" : "application/bei-fory-0-14"
+    }
+  },
+  "uuid" : "b83e417a-da6d-343a-abcc-651155547b8b"
+}

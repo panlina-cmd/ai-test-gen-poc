@@ -1,0 +1,128 @@
+Pricing团队文档
+一、业务
+
+
+服务
+
+功能
+
+主要模块
+
+核心接口
+
+负责人
+
+fprtckt
+
+机票价格计算核心逻辑
+
+
+FPRTCKT
+fprtckt  Architecture & Dataflow
+
+联程票价计算
+TopN重新计算
+
+
+方天宇
+
+
+fprcpr
+
+竞争对手价格获取
+
+fprcpr项目文档
+
+
+
+韩乐
+
+fprlari
+
+辅助功能价格计算
+
+
+Flight Pricing Ancillary (fprlari) 技术架构文档
+
+
+
+韩乐
+
+
+fprbud
+
+机票价格活动预算控制
+
+
+FPRBUD Architecture & Dataflows
+
+预算配置
+预算扣减
+预算使用量多维度查询
+
+方天宇
+
+
+fprtxf
+
+机票支付费用计算
+
+
+FPRTXF Architecture & Dataflows
+
+交易手续费计算
+
+方天宇
+
+fprpcdt
+
+机票价格配置中心及工具类
+
+
+Fprpcdt architecture & dataflow
+
+
+Store the configurations shared with flight pricing services
+
+潘丽娜
+二、流程
+测试流程
+由开发团队负责的测试主要分为单元测试（UT）和API测试，测试环境为Flight-Staging和Shared-Staging
+单元测试
+测单独的方法，有覆盖率要求（新提交代码总体覆盖率80%以上），在推送PR的时候会自动触发测试，建议在本地先自己执行
+./gradlew -Dorg.gradle.logging.level=warn build jacocoTestReport 修复问题，再提PR
+如果覆盖率不够需要查看单个UT的覆盖率情况，可以在本地点击Run with Coverage查看覆盖率
+Screenshot 2026-03-10 at 10.12.35.png
+
+
+API测试
+How to Run API/Service Tests via IntelliJ IDEA
+Step 1: Install Required Plugins Ensure the following plugins are installed in IntelliJ IDEA:
+Gherkin
+Cucumber for Java (or Cucumber)
+Step 2: Open the Project Open the servicetest folder in IntelliJ IDEA. 
+Screenshot 2026-03-11 at 13.49.59.png
+
+Step 3: Run the Tests Execute the service test on the fl-stg environment using the Run/Debug configuration shown below: 
+Screenshot 2026-03-11 at 13.50.20.png
+
+How to Add or Enhance Service Tests
+When implementing a new feature or enhancing an existing one, you must add or update the corresponding API/service tests.
+Example: Adding a New Service Test Let's add a test for a new feature called autopilotLatestFarePerSiteDeduplicated.
+Create a new folder named autopilotLatestFarePerSiteDeduplicated.
+Inside this folder, you must include the following test files: 
+Inputs: request.json and injectRequest-new.json
+Verification (Expected Output): expect.json
+Sample PR: https://github.com/traveloka/fpr-fprtckt/pull/1471/changes
+
+@ignoreAtPRTest @autopilot
+Scenario Outline: Run API Test for <autopilot>, <autopilotDesc>
+  * def request_json = read('<autopilot>/request.json')
+  * def expected_json = read('<autopilot>/expect.json')
+  * def inject_new_json = read('<autopilot>/injectRequest-new.json')
+  * call read('../../../autopilotExtensiveReusable-new.feature') {inject_json: '#(inject_new_json)'}
+  * call read('../../../extensiveReusable.feature') {host: '#(host)', path: '/calculate/connecting/agentfare', request_json: '#(request_json)',expected_json: '#(expected_json)'}
+  Examples:
+    | autopilot                                                            | autopilotDesc                                                                                                                                 |
+    | autopilotEstimatedNtaPositive                                        | estimated nta positive, CORPORATE.DEFAULT.STANDALONE.DEFAULT.HKD, Uses Estimated NTA as Base Calc Fare                                        |
+    | autopilotEstimatedNtaNegative                                        | estimated nta negative, CORPORATE.DEFAULT.STANDALONE.DEFAULT.HKD, Uses Airline

@@ -1,0 +1,69 @@
+<mxfile host="app.diagrams.net">
+  <diagram id="workflow-self-heal" name="Phase 4 - 闭环自省与修复">
+    <mxGraphModel dx="1000" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1000" pageHeight="700" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="title" value="Phase 4: 闭环自省与修复 (Self-Heal)" style="text;html=1;fontSize=18;fontStyle=1;align=center;" parent="1" vertex="1">
+          <mxGeometry x="250" y="20" width="500" height="30" as="geometry"/>
+        </mxCell>
+        <!-- Assertion Failed -->
+        <mxCell id="fail" value="❌ &lt;b&gt;Assertion Failed&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=13;fontStyle=1;" parent="1" vertex="1">
+          <mxGeometry x="370" y="70" width="220" height="40" as="geometry"/>
+        </mxCell>
+        <!-- Error Context -->
+        <mxCell id="ctx-box" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" parent="1" vertex="1">
+          <mxGeometry x="200" y="150" width="560" height="120" as="geometry"/>
+        </mxCell>
+        <mxCell id="ctx-label" value="📦 Error Context Package" style="text;html=1;fontSize=12;fontStyle=1;align=left;" parent="1" vertex="1">
+          <mxGeometry x="210" y="155" width="250" height="20" as="geometry"/>
+        </mxCell>
+        <mxCell id="ctx-1" value="失败的 Scenario&lt;br&gt;+ Assertion" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d6b656;fontSize=10;" parent="1" vertex="1">
+          <mxGeometry x="220" y="185" width="120" height="40" as="geometry"/>
+        </mxCell>
+        <mxCell id="ctx-2" value="实际 Request&lt;br&gt;(mutated body)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d6b656;fontSize=10;" parent="1" vertex="1">
+          <mxGeometry x="360" y="185" width="120" height="40" as="geometry"/>
+        </mxCell>
+        <mxCell id="ctx-3" value="实际 Response&lt;br&gt;+ 错误码" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d6b656;fontSize=10;" parent="1" vertex="1">
+          <mxGeometry x="500" y="185" width="120" height="40" as="geometry"/>
+        </mxCell>
+        <mxCell id="ctx-4" value="原始 YAML Spec + PR Diff" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d6b656;fontSize=10;" parent="1" vertex="1">
+          <mxGeometry x="640" y="185" width="100" height="40" as="geometry"/>
+        </mxCell>
+        <mxCell id="ctx-5" value="Stack Trace (if any)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d6b656;fontSize=10;" parent="1" vertex="1">
+          <mxGeometry x="300" y="235" width="130" height="25" as="geometry"/>
+        </mxCell>
+        <mxCell id="arr-fail-ctx" style="strokeColor=#b85450;strokeWidth=2;" parent="1" source="fail" target="ctx-box" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <!-- AI Reflection -->
+        <mxCell id="ai-reflect" value="🧠 &lt;b&gt;AI Self-Reflection&lt;/b&gt;&lt;br&gt;&lt;br&gt;分析失败原因：&lt;br&gt;是 Spec 写错了？还是代码有 Bug？还是环境问题？" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=11;" parent="1" vertex="1">
+          <mxGeometry x="300" y="310" width="350" height="80" as="geometry"/>
+        </mxCell>
+        <mxCell id="arr-ctx-ai" style="strokeColor=#9673a6;strokeWidth=2;" parent="1" source="ctx-box" target="ai-reflect" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <!-- Three branches -->
+        <mxCell id="branch-a" value="&lt;b&gt;A) Spec 错误&lt;/b&gt;&lt;br&gt;&lt;br&gt;mutation 不合理&lt;br&gt;或 assertion 预期值错误&lt;br&gt;&lt;br&gt;→ 修正 YAML&lt;br&gt;→ &lt;b&gt;重试 (max 2x)&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=10;align=left;verticalAlign=top;spacingLeft=5;" parent="1" vertex="1">
+          <mxGeometry x="80" y="440" width="200" height="130" as="geometry"/>
+        </mxCell>
+        <mxCell id="branch-b" value="&lt;b&gt;B) 真实 Bug&lt;/b&gt;&lt;br&gt;&lt;br&gt;代码行为与 PRD 需求&lt;br&gt;明确不符&lt;br&gt;&lt;br&gt;→ 标记 &lt;font color=&quot;#CC0000&quot;&gt;&lt;b&gt;FAIL&lt;/b&gt;&lt;/font&gt;&lt;br&gt;→ 详细报告给 Dev" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=10;align=left;verticalAlign=top;spacingLeft=5;" parent="1" vertex="1">
+          <mxGeometry x="380" y="440" width="200" height="130" as="geometry"/>
+        </mxCell>
+        <mxCell id="branch-c" value="&lt;b&gt;C) 环境问题&lt;/b&gt;&lt;br&gt;&lt;br&gt;timeout / 依赖未启动&lt;br&gt;/ 连接拒绝&lt;br&gt;&lt;br&gt;→ 标记 &lt;b&gt;INFRA_ISSUE&lt;/b&gt;&lt;br&gt;→ 跳过不影响结论" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666;fontSize=10;align=left;verticalAlign=top;spacingLeft=5;" parent="1" vertex="1">
+          <mxGeometry x="680" y="440" width="200" height="130" as="geometry"/>
+        </mxCell>
+        <mxCell id="arr-ai-a" style="strokeColor=#d6b656;strokeWidth=2;" parent="1" source="ai-reflect" target="branch-a" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="arr-ai-b" style="strokeColor=#b85450;strokeWidth=2;" parent="1" source="ai-reflect" target="branch-b" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="arr-ai-c" style="strokeColor=#666;strokeWidth=2;" parent="1" source="ai-reflect" target="branch-c" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <!-- Retry loop -->
+        <mxCell id="retry-loop" value="🔄 回到 Phase 3 执行器重试" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=10;dashed=1;" parent="1" vertex="1">
+          <mxGeometry x="80" y="600" width="200" height="30" as="geometry"/>
+        </mxCell>
+        <mxCell id="arr-a-retry" style="strokeColor=#d6b656;dashed=1;" parent="1" source="branch-a" target="retry-loop" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <!-- Final Report -->
+        <mxCell id="final-report" value="📊 &lt;b&gt;Final PR Report&lt;/b&gt;&lt;br&gt;&lt;br&gt;• 测试结果汇总 (✅/❌)&lt;br&gt;• Self-heal 详情&lt;br&gt;• 需求追溯 (AC → Scenario → Result)&lt;br&gt;• 种子流量信息" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;align=left;verticalAlign=top;spacingLeft=10;" parent="1" vertex="1">
+          <mxGeometry x="350" y="610" width="300" height="80" as="geometry"/>
+        </mxCell>
+        <mxCell id="arr-b-report" style="strokeColor=#82b366;strokeWidth=2;" parent="1" source="branch-b" target="final-report" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="arr-c-report" style="strokeColor=#82b366;strokeWidth=1;dashed=1;" parent="1" source="branch-c" target="final-report" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

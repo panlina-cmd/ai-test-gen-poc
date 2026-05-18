@@ -323,6 +323,16 @@ def test_each_command_routes_to_correct_helper(configured_bot, monkeypatch):
         "retry", return_status="extracted",
         extracted_acs=[], summary="", warnings=[], acs_version=2,
     ))
+    monkeypatch.setattr(service, "_clarify_acs", stub(
+        "clarify", return_status="extracted",
+        understanding="Add a boundary case",
+        changes=[{"ac_id": "AC2", "action": "added", "detail": "Boundary case"}],
+        acs=[
+            {"id": "AC1", "then": "t", "when": "w"},
+            {"id": "AC2", "then": "400 for zero amount", "when": "w"},
+        ],
+        acs_version=2, deleted_acs=[],
+    ))
     monkeypatch.setattr(service, "_confirm_run", stub(
         "confirm", return_status="confirmed",
         pr_url="https://gh/x", branch="b", files_count=1,
@@ -357,6 +367,7 @@ def test_each_command_routes_to_correct_helper(configured_bot, monkeypatch):
 
     fire(f"extract {LARK_URL}")
     fire("retry")
+    fire("clarify add zero-amount boundary case")
     fire("confirm")
     fire("refine the prices look wrong")
     fire("finalize")
@@ -365,9 +376,10 @@ def test_each_command_routes_to_correct_helper(configured_bot, monkeypatch):
     help_reply = fire("help")
     unknown_reply = fire("blarghable")
 
-    assert set(calls.keys()) == {"create", "retry", "confirm", "refine", "finalize", "status", "cancel"}
+    assert set(calls.keys()) == {"create", "retry", "clarify", "confirm", "refine", "finalize", "status", "cancel"}
     assert calls["create"]["kwargs"]["lark_doc_url"] == LARK_URL
     assert calls["create"]["kwargs"]["thread_id"] == "omt_thread_route"
+    assert calls["clarify"]["kwargs"]["pm_text"] == "add zero-amount boundary case"
     assert calls["refine"]["kwargs"]["feedback_text"] == "the prices look wrong"
     assert "AI Test Gen — commands" in help_reply.text
     assert "didn't understand" in unknown_reply.text
@@ -394,7 +406,7 @@ def test_confirm_without_prior_extract_returns_friendly_error(configured_bot, ou
 # ────────────────────────────── 7. extract over an active run ─────────────
 
 
-def test_extract_when_active_run_exists_suggests_reset(configured_bot, outbox_path):
+def test_extract_when_active_run_exists_auto_resets(configured_bot, outbox_path):
     store, _ = configured_bot
     # First extract — succeeds.
     p1 = _make_message_event(
@@ -402,9 +414,10 @@ def test_extract_when_active_run_exists_suggests_reset(configured_bot, outbox_pa
         message_id="om_msg_a",
     )
     lark_bot.handle_event(p1, signature_headers={})
-    assert store.find_active_run_by_thread("omt_thread_busy") is not None
+    first_run = store.find_active_run_by_thread("omt_thread_busy")
+    assert first_run is not None
 
-    # Second extract in the same thread — bot should refuse.
+    # Second extract in the same thread — should auto-reset and create new run.
     p2 = _make_message_event(
         text=f"@_user_1 extract {LARK_URL}", thread_id="omt_thread_busy",
         message_id="om_msg_b",
@@ -413,12 +426,69 @@ def test_extract_when_active_run_exists_suggests_reset(configured_bot, outbox_pa
 
     out = _read_outbox(outbox_path)
     assert len(out) == 2
+    # Second reply should be a successful extract, not an error
     text = out[1]["text"]
-    assert "Active run" in text
-    assert "reset" in text
+    assert "Extract complete" in text
+    # Old run should be cancelled, new run active
+    new_run = store.find_active_run_by_thread("omt_thread_busy")
+    assert new_run is not None
+    assert new_run.run_id != first_run.run_id
 
 
-# ────────────────────────────── 7b. edit AC command ───────────────────────
+# ────────────────────────────── 7b. clarify command ───────────────────────
+
+
+def test_clarify_command_updates_acs_before_confirm(configured_bot, outbox_path):
+    store, _ = configured_bot
+    p1 = _make_message_event(
+        text=f"@_user_1 extract {LARK_URL}", thread_id="omt_thread_clarify",
+        message_id="om_clarify_1",
+    )
+    lark_bot.handle_event(p1, signature_headers={})
+    run = store.find_active_run_by_thread("omt_thread_clarify")
+    assert run is not None
+    original_version = run.acs_version
+
+    p2 = _make_message_event(
+        text="@_user_1 clarify 加一个边界场景：金额为0时应该返回400错误",
+        thread_id="omt_thread_clarify",
+        message_id="om_clarify_2",
+    )
+    lark_bot.handle_event(p2, signature_headers={})
+
+    out = _read_outbox(outbox_path)
+    assert len(out) == 2
+    clarify_text = out[1]["text"]
+    assert "理解" in clarify_text
+    assert "AC2" in clarify_text
+    assert "amount=0" in clarify_text or "400" in clarify_text
+
+    run = store.find_active_run_by_thread("omt_thread_clarify")
+    assert run.acs_version == original_version + 1
+    assert [a["id"] for a in run.latest_acs] == ["AC1", "AC2"]
+    assert run.latest_acs[1]["then"].startswith("The response returns 400")
+
+
+def test_clarify_missing_args_returns_usage(configured_bot, outbox_path):
+    p1 = _make_message_event(
+        text=f"@_user_1 extract {LARK_URL}", thread_id="omt_thread_clarify2",
+        message_id="om_clarify2_1",
+    )
+    lark_bot.handle_event(p1, signature_headers={})
+
+    p2 = _make_message_event(
+        text="@_user_1 clarify",
+        thread_id="omt_thread_clarify2",
+        message_id="om_clarify2_2",
+    )
+    lark_bot.handle_event(p2, signature_headers={})
+
+    out = _read_outbox(outbox_path)
+    assert len(out) == 2
+    assert "Usage" in out[1]["text"]
+
+
+# ────────────────────────────── 7c. edit AC command ───────────────────────
 
 
 def test_edit_ac_modifies_single_ac_before_confirm(configured_bot, outbox_path):
@@ -561,17 +631,23 @@ def test_extract_reply_formatter_golden_for_pricing_sandbox(configured_bot):
     reply = lark_bot.dispatch(
         cmd, thread_id="omt_golden", sender_open_id="ou_user",
     )
-    text = reply.text
+    # Check the rendered card content (concatenated markdown elements)
+    card = reply.to_lark_card()
+    parts = []
+    for el in card.get("elements", []):
+        if el.get("tag") == "markdown" and "content" in el:
+            parts.append(el["content"])
+    text = "\n".join(parts)
     # Header
-    assert "**Extract complete — 7 ACs**" in text
-    # All seven IDs present in the table
+    assert "Extract complete — 7 ACs" in text
+    # All seven IDs present
     for ac_id in ("AC1", "AC2", "AC3", "AC4", "AC5", "AC6", "AC7"):
         assert ac_id in text
     # Confidence numbers from the fixture (0.85, 0.70, 0.90, 0.95, 0.75, 0.55, 0.60)
     assert "85%" in text and "95%" in text and "55%" in text
     # Two low-confidence ACs (AC6, AC7) get called out
-    assert "Low-confidence ACs" in text
-    assert "AC6" in text and "100% match" in text
+    assert "Low-confidence" in text
+    assert "AC6" in text
     # Footer
     run = store.find_active_run_by_thread("omt_golden")
     assert run.run_id in text
@@ -620,6 +696,13 @@ def test_mention_token_is_stripped_before_command_parse():
     )
     assert cmd_args.name == "extract"
     assert cmd_args.args == [LARK_URL]
+
+    cmd_clarify = lark_bot.parse_command(
+        "@_user_1 clarify 加一个边界场景：金额为0时应该返回400错误",
+        BOT_OPEN_ID,
+    )
+    assert cmd_clarify.name == "clarify"
+    assert cmd_clarify.args == ["加一个边界场景：金额为0时应该返回400错误"]
 
     cmd_refine = lark_bot.parse_command(
         "@_user_1 refine the prices for AC4 should also fail when no draft exists",
@@ -730,3 +813,40 @@ def test_parse_command_returns_unknown_for_garbage():
     cmd = lark_bot.parse_command("@_user_1 do the needful", BOT_OPEN_ID)
     assert cmd.name == "unknown"
     assert "do the needful" in cmd.raw_text
+
+
+# ────────────────────────────── 15. extract --pr arg parsing ──────────────
+
+
+class TestParseExtractArgs:
+    def test_plain_url(self):
+        url, pr, repo = lark_bot._parse_extract_args(LARK_URL)
+        assert url == LARK_URL
+        assert pr is None
+        assert repo is None
+
+    def test_url_with_pr_number(self):
+        url, pr, repo = lark_bot._parse_extract_args(f"{LARK_URL} --pr 42")
+        assert url == LARK_URL
+        assert pr == 42
+        assert repo is None
+
+    def test_url_with_owner_repo_pr_spec(self):
+        url, pr, repo = lark_bot._parse_extract_args(
+            f"{LARK_URL} --pr traveloka/fpr-fprtckt#123",
+        )
+        assert pr == 123
+        assert repo == "traveloka/fpr-fprtckt"
+
+    def test_pr_flag_before_url(self):
+        url, pr, repo = lark_bot._parse_extract_args(f"--pr 7 {LARK_URL}")
+        assert url == LARK_URL
+        assert pr == 7
+
+    def test_invalid_pr_number_silently_dropped(self):
+        url, pr, repo = lark_bot._parse_extract_args(f"{LARK_URL} --pr abc")
+        assert url == LARK_URL
+        assert pr is None
+
+    def test_empty(self):
+        assert lark_bot._parse_extract_args("") == (None, None, None)

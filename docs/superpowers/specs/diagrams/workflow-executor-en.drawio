@@ -1,0 +1,108 @@
+<mxfile host="app.diagrams.net">
+  <diagram id="workflow-executor" name="Phase 3 - Deterministic Execution &amp; Sandbox Isolation">
+    <mxGraphModel dx="1540" dy="1260" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1540" pageHeight="1190" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="title" value="Phase 3: Deterministic Execution &amp; Sandbox Isolation" style="text;html=1;fontSize=14;fontStyle=1;align=center;" parent="1" vertex="1">
+          <mxGeometry x="420" y="28" width="700" height="42" as="geometry"/>
+        </mxCell>
+        <!-- CI Trigger -->
+        <mxCell id="ci-trigger" value="🔄 &lt;b&gt;GitHub Actions&lt;/b&gt;&lt;br&gt;PR opened/synchronize&lt;br&gt;paths: fpc-*/src/main/java/**" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="560" y="98" width="420" height="77" as="geometry"/>
+        </mxCell>
+        <!-- Build Step -->
+        <mxCell id="step-build" value="1️⃣ &lt;b&gt;Build PR Image&lt;/b&gt;&lt;br&gt;./gradlew jibDockerBuild&lt;br&gt;→ fprtckt-app:pr-{sha}" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="560" y="224" width="420" height="77" as="geometry"/>
+        </mxCell>
+        <mxCell id="arr-ci-build" style="strokeColor=#666;strokeWidth=2;" parent="1" source="ci-trigger" target="step-build" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <!-- Sandbox -->
+        <mxCell id="sandbox-box" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" parent="1" vertex="1">
+          <mxGeometry x="70" y="364" width="1400" height="350" as="geometry"/>
+        </mxCell>
+        <mxCell id="sandbox-label" value="2️⃣ 🐳 Docker-compose Sandbox (Ephemeral)" style="text;html=1;fontSize=14;fontStyle=1;align=left;" parent="1" vertex="1">
+          <mxGeometry x="84" y="371" width="560" height="35" as="geometry"/>
+        </mxCell>
+        <!-- Service containers -->
+        <mxCell id="svc-tested" value="🎯 &lt;b&gt;tested-service&lt;/b&gt;&lt;br&gt;fprtckt-app:pr-{sha}&lt;br&gt;profiles: stg,mockextclient&lt;br&gt;port: 80" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=14;fontStyle=0;" parent="1" vertex="1">
+          <mxGeometry x="532" y="420" width="280" height="98" as="geometry"/>
+        </mxCell>
+        <mxCell id="svc-pg" value="🐘 Postgres&lt;br&gt;11.10" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="112" y="434" width="112" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="svc-mongo" value="🍃 MongoDB&lt;br&gt;3.6" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="112" y="510" width="112" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="svc-redis" value="🔴 Redis&lt;br&gt;5/6" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="251" y="434" width="98" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="svc-ls" value="☁️ LocalStack&lt;br&gt;DynamoDB,S3&lt;br&gt;SQS,SNS,KMS" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="251" y="510" width="140" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="svc-mb" value="🎭 Mountebank&lt;br&gt;HTTP Mock&lt;br&gt;(seed playback)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="896" y="434" width="154" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="svc-ha" value="🔴 HAProxy&lt;br&gt;(recording)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="896" y="525" width="140" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="svc-dns" value="🌐 CoreDNS" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="1092" y="434" width="112" height="49" as="geometry"/>
+        </mxCell>
+        <mxCell id="svc-mem" value="Memcached" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="1092" y="510" width="112" height="49" as="geometry"/>
+        </mxCell>
+        <!-- Health check -->
+        <mxCell id="health" value="✅ healthcheck: curl /healthcheck (3s × 10 retries)" style="text;html=1;fontSize=14;fontColor=#82b366;" parent="1" vertex="1">
+          <mxGeometry x="475" y="532" width="392" height="28" as="geometry"/>
+        </mxCell>
+        <!-- DB init -->
+        <mxCell id="db-init" value="📦 Sqitch migrations + test data SQL → Seed data seeding" style="text;html=1;fontSize=14;fontColor=#666;" parent="1" vertex="1">
+          <mxGeometry x="84" y="602" width="489" height="28" as="geometry"/>
+        </mxCell>
+        <!-- Network -->
+        <mxCell id="network" value="🔒 Network: 192.168.201.0/26 (isolated subnet)" style="text;html=1;fontSize=14;fontColor=#666;" parent="1" vertex="1">
+          <mxGeometry x="84" y="644" width="420" height="28" as="geometry"/>
+        </mxCell>
+        <mxCell id="arr-build-sandbox" style="strokeColor=#82b366;strokeWidth=2;" parent="1" source="step-build" target="sandbox-box" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <!-- Executor -->
+        <mxCell id="executor-box" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;" parent="1" vertex="1">
+          <mxGeometry x="70" y="770" width="1400" height="182" as="geometry"/>
+        </mxCell>
+        <mxCell id="exec-label" value="3️⃣ 🐍 Python Executor" style="text;html=1;fontSize=14;fontStyle=1;align=left;" parent="1" vertex="1">
+          <mxGeometry x="84" y="777" width="420" height="35" as="geometry"/>
+        </mxCell>
+        <mxCell id="exec-parse" value="Parse&lt;br&gt;YAML Spec" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="140" y="833" width="140" height="62" as="geometry"/>
+        </mxCell>
+        <mxCell id="exec-mutate" value="Apply&lt;br&gt;JSONPath&lt;br&gt;Mutations" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="350" y="833" width="140" height="62" as="geometry"/>
+        </mxCell>
+        <mxCell id="exec-call" value="HTTP&lt;br&gt;Request&lt;br&gt;→ Service" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="560" y="833" width="140" height="62" as="geometry"/>
+        </mxCell>
+        <mxCell id="exec-assert" value="Evaluate&lt;br&gt;Assertions" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="770" y="833" width="140" height="62" as="geometry"/>
+        </mxCell>
+        <mxCell id="exec-report" value="Generate&lt;br&gt;Results" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="979" y="833" width="140" height="62" as="geometry"/>
+        </mxCell>
+        <mxCell id="exec-arr1" style="strokeColor=#9673a6;" parent="1" source="exec-parse" target="exec-mutate" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="exec-arr2" style="strokeColor=#9673a6;" parent="1" source="exec-mutate" target="exec-call" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="exec-arr3" style="strokeColor=#9673a6;" parent="1" source="exec-call" target="exec-assert" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="exec-arr4" style="strokeColor=#9673a6;" parent="1" source="exec-assert" target="exec-report" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <!-- HTTP arrow to sandbox -->
+        <mxCell id="exec-http-arr" value="HTTP POST" style="strokeColor=#6c8ebf;strokeWidth=2;dashed=1;" parent="1" source="exec-call" target="svc-tested" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <!-- Teardown -->
+        <mxCell id="teardown" value="4️⃣ 🧹 &lt;b&gt;Teardown&lt;/b&gt;: docker-compose down -v (Ephemeral)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="420" y="1007" width="560" height="49" as="geometry"/>
+        </mxCell>
+        <!-- Output -->
+        <mxCell id="output" value="📊 &lt;b&gt;→ Phase 4 (if FAIL)&lt;/b&gt; or &lt;b&gt;→ PR Report (if PASS)&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="420" y="1099" width="560" height="49" as="geometry"/>
+        </mxCell>
+        <mxCell id="arr-exec-td" style="strokeColor=#b85450;strokeWidth=2;" parent="1" source="executor-box" target="teardown" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="arr-td-out" style="strokeColor=#666;" parent="1" source="teardown" target="output" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

@@ -1,0 +1,86 @@
+<mxfile host="app.diagrams.net">
+  <diagram id="workflow-ai-planner" name="Phase 2 - AI Mutation &amp; Orchestration">
+    <mxGraphModel dx="1540" dy="1120" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1540" pageHeight="1050" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="title" value="Phase 2: AI Mutation &amp; Orchestration (Planner)" style="text;html=1;fontSize=14;fontStyle=1;align=center;" parent="1" vertex="1">
+          <mxGeometry x="420" y="28" width="700" height="42" as="geometry"/>
+        </mxCell>
+        <!-- Input -->
+        <mxCell id="input-box" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;dashed=1;" parent="1" vertex="1">
+          <mxGeometry x="70" y="98" width="1400" height="112" as="geometry"/>
+        </mxCell>
+        <mxCell id="input-label" value="📦 Context Bundle (from Phase 1)" style="text;html=1;fontSize=14;fontStyle=1;align=left;" parent="1" vertex="1">
+          <mxGeometry x="84" y="105" width="420" height="28" as="geometry"/>
+        </mxCell>
+        <mxCell id="in-diff" value="PR Diff" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d6b656;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="140" y="140" width="140" height="42" as="geometry"/>
+        </mxCell>
+        <mxCell id="in-prd" value="PRD Requirements" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d6b656;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="461" y="140" width="140" height="42" as="geometry"/>
+        </mxCell>
+        <mxCell id="in-seed" value="Seed Traffic" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d6b656;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="784" y="140" width="140" height="42" as="geometry"/>
+        </mxCell>
+        <mxCell id="in-api" value="API Contract" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d6b656;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="1120" y="140" width="140" height="42" as="geometry"/>
+        </mxCell>
+        <!-- AI Brain -->
+        <mxCell id="ai-brain" value="🧠 &lt;b&gt;AI Planner (LLM)&lt;/b&gt;&lt;br&gt;&lt;hr&gt;&lt;br&gt;1. Analyze code change semantics&lt;br&gt;2. Understand PM business requirements&lt;br&gt;3. Match relevant seed traffic&lt;br&gt;4. Generate targeted mutations (only change requirement-related fields)&lt;br&gt;5. Generate assertions (based on requirements + code logic)&lt;br&gt;6. Generate setup/teardown" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=14;align=left;verticalAlign=top;spacingLeft=10;" parent="1" vertex="1">
+          <mxGeometry x="420" y="266" width="700" height="196" as="geometry"/>
+        </mxCell>
+        <mxCell id="arr-in-ai" style="strokeColor=#9673a6;strokeWidth=2;" parent="1" source="input-box" target="ai-brain" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <!-- Output YAML -->
+        <mxCell id="yaml-box" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" parent="1" vertex="1">
+          <mxGeometry x="140" y="532" width="1260" height="475" as="geometry"/>
+        </mxCell>
+        <mxCell id="yaml-label" value="📄 Output: YAML Spec (Declarative Execution Plan)" style="text;html=1;fontSize=14;fontStyle=1;align=left;" parent="1" vertex="1">
+          <mxGeometry x="154" y="539" width="560" height="35" as="geometry"/>
+        </mxCell>
+        <mxCell id="yaml-meta" value="&lt;b&gt;meta:&lt;/b&gt;&lt;br&gt;• trigger: pr&lt;br&gt;• pr_number, service, module&lt;br&gt;• code_change.summary&lt;br&gt;• business_requirement.acceptance_criteria" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontSize=14;align=left;verticalAlign=top;spacingLeft=5;" parent="1" vertex="1">
+          <mxGeometry x="182" y="588" width="350" height="125" as="geometry"/>
+        </mxCell>
+        <mxCell id="yaml-seeds" value="&lt;b&gt;seeds:&lt;/b&gt;&lt;br&gt;• id: seed_xxx&lt;br&gt;• source: mountebank://...&lt;br&gt;• description: Real request description" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontSize=14;align=left;verticalAlign=top;spacingLeft=5;" parent="1" vertex="1">
+          <mxGeometry x="182" y="742" width="350" height="98" as="geometry"/>
+        </mxCell>
+        <mxCell id="yaml-scenario" value="&lt;b&gt;scenarios[]:&lt;/b&gt;" style="text;html=1;fontSize=14;fontStyle=1;align=left;" parent="1" vertex="1">
+          <mxGeometry x="588" y="588" width="210" height="28" as="geometry"/>
+        </mxCell>
+        <mxCell id="yaml-s-setup" value="⚙️ &lt;b&gt;setup&lt;/b&gt;&lt;br&gt;Preconditions&lt;br&gt;(e.g. feature config)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="588" y="630" width="182" height="77" as="geometry"/>
+        </mxCell>
+        <mxCell id="yaml-s-steps" value="▶️ &lt;b&gt;steps&lt;/b&gt;&lt;br&gt;action: call/replay&lt;br&gt;method, endpoint&lt;br&gt;seed reference" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="798" y="630" width="196" height="77" as="geometry"/>
+        </mxCell>
+        <mxCell id="yaml-s-mut" value="🔀 &lt;b&gt;mutations&lt;/b&gt;&lt;br&gt;JSONPath targeted mutation&lt;br&gt;path: $.field&lt;br&gt;value: new_value" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="1021" y="630" width="210" height="77" as="geometry"/>
+        </mxCell>
+        <mxCell id="yaml-s-assert" value="✅ &lt;b&gt;assertions&lt;/b&gt;&lt;br&gt;type: status/jsonpath/snapshot&lt;br&gt;path: $.result.field&lt;br&gt;expected: value" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="588" y="742" width="280" height="77" as="geometry"/>
+        </mxCell>
+        <mxCell id="yaml-s-teardown" value="🧹 &lt;b&gt;teardown&lt;/b&gt;&lt;br&gt;Clean up dirty data" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="909" y="742" width="182" height="77" as="geometry"/>
+        </mxCell>
+        <!-- Intent types -->
+        <mxCell id="intent-label" value="&lt;b&gt;Scenario Intent Categories:&lt;/b&gt;" style="text;html=1;fontSize=14;align=left;" parent="1" vertex="1">
+          <mxGeometry x="182" y="882" width="280" height="28" as="geometry"/>
+        </mxCell>
+        <mxCell id="intent-vr" value="verify_requirement" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="182" y="923" width="196" height="35" as="geometry"/>
+        </mxCell>
+        <mxCell id="intent-reg" value="regression" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="406" y="923" width="140" height="35" as="geometry"/>
+        </mxCell>
+        <mxCell id="intent-bd" value="boundary" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="574" y="923" width="140" height="35" as="geometry"/>
+        </mxCell>
+        <mxCell id="intent-err" value="error_handling" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="742" y="923" width="168" height="35" as="geometry"/>
+        </mxCell>
+        <!-- Arrow AI to YAML -->
+        <mxCell id="arr-ai-yaml" value="Generate" style="strokeColor=#82b366;strokeWidth=2;" parent="1" source="ai-brain" target="yaml-box" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

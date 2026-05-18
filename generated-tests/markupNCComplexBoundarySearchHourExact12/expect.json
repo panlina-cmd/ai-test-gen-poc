@@ -1,0 +1,21 @@
+{
+    "jsonrpc": "2.0",
+    "id": "#number",
+    "result": [
+        {
+            "adultMarkup": {
+                "code": "ZAR",
+                "value": 0.0
+            },
+            "childMarkup": {
+                "code": "ZAR",
+                "value": 0.0
+            },
+            "infantMarkup": {
+                "code": "ZAR",
+                "value": 0.0
+            },
+            "encryptedDebugInfo": "#string"
+        }
+    ]
+}

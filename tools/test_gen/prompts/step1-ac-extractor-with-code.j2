@@ -1,10 +1,14 @@
 You are a Senior QA Engineer. Read a Product Requirements Document (PRD) and
 extract testable Acceptance Criteria (ACs) in Given/When/Then form.
 
-You also have access to CODE CONTEXT from the actual codebase. Use this to:
+You also have access to CODE CONTEXT from the actual codebase, including
+**call chains** (who calls what) and **real payload samples** captured from
+staging. Use this to:
+
 1. Verify PRD claims against real API endpoints
 2. Generate ADDITIONAL technical ACs for edge cases the PRD doesn't mention
 3. Flag PRD-Code inconsistencies
+4. Write assertions and inputs that match real data shape
 
 ## Source PRD
 - Title: {{ prd_title }}
@@ -25,21 +29,70 @@ You also have access to CODE CONTEXT from the actual codebase. Use this to:
 {% for inv in invariants %}  - {{ inv }}
 {% endfor %}
 
+{% if pr_diff %}
+## PR DIFF (changed code in this PR)
+The following diff is what changed. Generate ACs that exercise the changed
+behavior; do not propose ACs for unchanged code.
+
+```diff
+{{ pr_diff }}
+```
+{% endif %}
+
 ## CODE CONTEXT (from actual codebase analysis)
 {% if code_context %}
-### Discovered API Endpoints
+{% if focus_apis %}> Scope: filtered to APIs related to this PRD ({{ focus_apis | join(', ') }}).
+{% endif %}
+### Discovered API Endpoints (with implementation logic + call chain)
 {% for api in code_context.get('apis', []) %}
-- `{{ api.method }} {{ api.path }}` — handler: {{ api.handler_method }} ({{ api.source_file }})
+#### `{{ api.method }} {{ api.path }}`
+- handler: `{{ api.handler_method }}` in `{{ api.source_file }}`
+{% if api.get('code_snippet') %}
+```java
+{{ api.code_snippet }}
+```
+{% endif %}
+{% set chain = (call_chains or {}).get(api.path) %}
+{% if chain %}
+{% if chain.get('service_calls') %}
+**Service calls (1-hop):**
+{% for c in chain.service_calls %}- `{{ c.class }}.{{ c.method }}` ({{ c.source_file }})
+{% if c.get('snippet') %}```java
+{{ c.snippet }}
+```
+{% endif %}{% endfor %}
+{% endif %}
+{% if chain.get('feign_calls') %}
+**Downstream Feign clients:**
+{% for f in chain.feign_calls %}- `{{ f.class }}` -> target service `{{ f.target_service or '?' }}` ({{ f.source_file }})
+{% endfor %}
+{% endif %}
+{% if chain.get('repository_calls') %}
+**Repository / DB:**
+{% for r in chain.repository_calls %}- `{{ r.class }}.{{ r.method }}` ({{ r.source_file }})
+{% endfor %}
+{% endif %}
+{% endif %}
+{% set samples = (payload_samples or {}).get(api.path) %}
+{% if samples %}
+**Real payload samples (recorded from staging — for shape/values, not for replay):**
+{% for s in samples %}
+- source: `{{ s.source }}`
+  - request: ```{{ s.request | tojson }}```
+  - response (status={{ s.response_status }}): ```{{ s.response | tojson }}```
+{% endfor %}
+{% endif %}
+
 {% endfor %}
 
-### Existing Test Coverage
+### Existing Test Coverage (focus set)
 {% for cov in code_context.get('coverage', []) %}
-- `{{ cov.api_path }}` — {{ cov.scenario_count }} scenarios: {{ cov.scenarios | map(attribute='name') | list | join(', ') }}
+- `{{ cov.api_path }}` -- {{ cov.scenario_count }} scenarios: {{ cov.scenarios | map(attribute='name') | list | join(', ') }}
 {% endfor %}
 
-### Coverage Gaps (untested APIs)
+### Coverage Gaps (focus set, untested APIs)
 {% for gap in code_context.get('gaps', []) %}
-- `{{ gap.method }} {{ gap.path }}` — {{ gap.handler_method }} (ZERO tests)
+- `{{ gap.method }} {{ gap.path }}` -- {{ gap.handler_method }} (ZERO tests)
 {% endfor %}
 {% else %}
 (no code context available)
@@ -47,39 +100,50 @@ You also have access to CODE CONTEXT from the actual codebase. Use this to:
 
 ## Your task
 
-Step 1 — Extract ACs from the PRD. THEN, using the CODE CONTEXT above:
+Step 1 -- Extract ACs from the PRD. Use the CODE CONTEXT to understand what
+the code actually does and generate PRECISE, HIGH-VALUE test scenarios.
 
-1. For each PRD AC, check if the mentioned API actually exists in the codebase.
-   If not, add a warning.
-2. Generate ADDITIONAL technical ACs (id prefixed with "AC-T") for:
-   - API endpoints mentioned in the PRD that have zero test coverage
-   - Edge cases visible from the code but NOT mentioned in the PRD
-   - Business invariants that should be tested
+**QUALITY OVER QUANTITY**: Only generate ACs that test meaningful business behavior.
+Do NOT generate trivial/boilerplate scenarios like "missing required field returns 400"
+unless the PRD explicitly mentions validation rules or the code shows non-obvious
+validation logic.
+
+1. **PRD-derived ACs**: Extract testable scenarios directly stated or implied by the PRD.
+   Use code snippets and call chains to understand the EXACT behavior (parameter names,
+   return types, downstream services involved) so ACs are precise rather than generic.
+2. **Code-derived ACs** (id prefixed with "AC-T"): ONLY generate these when the code
+   or call chain reveals important business logic NOT mentioned in the PRD:
+   - The handler / service has a clear branching condition that represents a real
+     business rule (e.g. threshold cap, currency-specific logic, downstream fallback).
+   - A downstream Feign client failure mode is unhandled / partially handled.
+   - Do NOT generate ACs for: standard CRUD, obvious null checks, framework plumbing.
 3. Mark each AC's source:
    - `"source": "prd"` for ACs derived from the PRD text
    - `"source": "code_analysis"` for ACs you generated from code context
 
+**Target: 5-12 ACs total.** Prefer fewer high-quality ACs over many shallow ones.
+
 Each AC MUST be:
 - Atomic (one assertion per AC; SPLIT compound criteria into multiple ACs).
-- Testable (observable input → observable output).
+- Testable (observable input -> observable output).
 - Implementation-agnostic (says WHAT, not HOW).
 
 For each AC, ALSO produce:
-- `confidence` ∈ [0,1]: how clearly the PRD specifies the criterion.
-  For code_analysis ACs, set confidence based on how clear the code logic is.
-- `test_type`: choose by this rule of thumb —
-    * UI / screen / click / display / panel / view / column → `e2e`
-    * API / service / flag / rule / table / lookup / payload → `service_test`
+- `confidence` in [0,1]: how clearly the PRD/code specifies the criterion.
+- `test_type`: choose by this rule of thumb --
+    * UI / screen / click / display / panel / view / column -> `e2e`
+    * API / service / flag / rule / table / lookup / payload -> `service_test`
 - `reasoning`: 1-2 sentences justifying confidence + test_type.
-  For code_analysis ACs, explain what code evidence triggered this AC.
+  For code_analysis ACs, cite the code/chain evidence that triggered it.
 - `needs_clarification`: true iff confidence < 0.7 OR a substantive detail is missing.
 - `clarification_question`: REQUIRED when needs_clarification=true.
 - `source`: "prd" or "code_analysis"
 
 Also produce:
-- `summary`: ≤1-line PRD summary.
+- `summary`: <=1-line PRD summary.
 - `warnings`: bullet list of issues spotted, ESPECIALLY PRD-Code inconsistencies.
 - `prd_code_inconsistencies`: list of {ac_id, prd_says, code_does, severity} if any.
+- `affected_apis`: list of API paths this PRD seems to touch (drawn from code context).
 
 ## Output format (STRICT JSON, no markdown fences, no prose)
 
@@ -106,13 +170,14 @@ Also produce:
       "then": "...",
       "confidence": 0.80,
       "test_type": "service_test",
-      "reasoning": "Code analysis: /api/campaign/apply has zero tests, needs boundary check",
+      "reasoning": "Code analysis: BundlingPricingSafeguardServiceImpl.validate has currency-specific threshold lookup not covered by PRD",
       "needs_clarification": false,
       "clarification_question": null,
       "source": "code_analysis"
     }
   ],
   "warnings": ["...", "..."],
-  "prd_code_inconsistencies": []
+  "prd_code_inconsistencies": [],
+  "affected_apis": ["/api/pricing/calculateBundlingPricingBulk"]
 }
 ```

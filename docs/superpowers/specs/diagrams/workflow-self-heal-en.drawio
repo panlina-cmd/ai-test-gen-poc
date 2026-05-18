@@ -1,0 +1,69 @@
+<mxfile host="app.diagrams.net">
+  <diagram id="workflow-self-heal" name="Phase 4 - Self-Heal &amp; Diagnosis">
+    <mxGraphModel dx="1400" dy="1120" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1400" pageHeight="979" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="title" value="Phase 4: Self-Heal &amp; Diagnosis (Self-Heal)" style="text;html=1;fontSize=14;fontStyle=1;align=center;" parent="1" vertex="1">
+          <mxGeometry x="350" y="28" width="700" height="42" as="geometry"/>
+        </mxCell>
+        <!-- Assertion Failed -->
+        <mxCell id="fail" value="❌ &lt;b&gt;Assertion Failed&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=14;fontStyle=1;" parent="1" vertex="1">
+          <mxGeometry x="518" y="98" width="308" height="56" as="geometry"/>
+        </mxCell>
+        <!-- Error Context -->
+        <mxCell id="ctx-box" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" parent="1" vertex="1">
+          <mxGeometry x="280" y="210" width="784" height="168" as="geometry"/>
+        </mxCell>
+        <mxCell id="ctx-label" value="📦 Error Context Package" style="text;html=1;fontSize=14;fontStyle=1;align=left;" parent="1" vertex="1">
+          <mxGeometry x="294" y="217" width="350" height="28" as="geometry"/>
+        </mxCell>
+        <mxCell id="ctx-1" value="Failed Scenario&lt;br&gt;+ Assertion" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d6b656;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="308" y="259" width="168" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="ctx-2" value="Actual Request&lt;br&gt;(mutated body)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d6b656;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="503" y="259" width="168" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="ctx-3" value="Actual Response&lt;br&gt;+ error code" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d6b656;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="700" y="259" width="168" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="ctx-4" value="Original YAML Spec + PR Diff" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d6b656;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="896" y="259" width="140" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="ctx-5" value="Stack Trace (if any)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d6b656;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="420" y="329" width="182" height="35" as="geometry"/>
+        </mxCell>
+        <mxCell id="arr-fail-ctx" style="strokeColor=#b85450;strokeWidth=2;" parent="1" source="fail" target="ctx-box" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <!-- AI Reflection -->
+        <mxCell id="ai-reflect" value="🧠 &lt;b&gt;AI Self-Reflection&lt;/b&gt;&lt;br&gt;&lt;br&gt;Analyze failure cause:&lt;br&gt;Is the spec wrong? Is there a code bug? Or is it an infra issue?" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="420" y="434" width="489" height="112" as="geometry"/>
+        </mxCell>
+        <mxCell id="arr-ctx-ai" style="strokeColor=#9673a6;strokeWidth=2;" parent="1" source="ctx-box" target="ai-reflect" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <!-- Three branches -->
+        <mxCell id="branch-a" value="&lt;b&gt;A) Spec Error&lt;/b&gt;&lt;br&gt;&lt;br&gt;mutation is unreasonable&lt;br&gt;or assertion expected value is wrong&lt;br&gt;&lt;br&gt;→ Fix YAML&lt;br&gt;→ &lt;b&gt;Retry (max 2x)&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=14;align=left;verticalAlign=top;spacingLeft=5;" parent="1" vertex="1">
+          <mxGeometry x="112" y="616" width="280" height="182" as="geometry"/>
+        </mxCell>
+        <mxCell id="branch-b" value="&lt;b&gt;B) Real Bug&lt;/b&gt;&lt;br&gt;&lt;br&gt;Code behavior vs. PRD requirements&lt;br&gt;clearly mismatched&lt;br&gt;&lt;br&gt;→ Mark &lt;font color=&quot;#CC0000&quot;&gt;&lt;b&gt;FAIL&lt;/b&gt;&lt;/font&gt;&lt;br&gt;→ Report details to Dev" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=14;align=left;verticalAlign=top;spacingLeft=5;" parent="1" vertex="1">
+          <mxGeometry x="532" y="616" width="280" height="182" as="geometry"/>
+        </mxCell>
+        <mxCell id="branch-c" value="&lt;b&gt;C) Infra Issue&lt;/b&gt;&lt;br&gt;&lt;br&gt;timeout / dependencies not started&lt;br&gt;/ connection refused&lt;br&gt;&lt;br&gt;→ Mark &lt;b&gt;INFRA_ISSUE&lt;/b&gt;&lt;br&gt;→ Skip without affecting the conclusion" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666;fontSize=14;align=left;verticalAlign=top;spacingLeft=5;" parent="1" vertex="1">
+          <mxGeometry x="951" y="616" width="280" height="182" as="geometry"/>
+        </mxCell>
+        <mxCell id="arr-ai-a" style="strokeColor=#d6b656;strokeWidth=2;" parent="1" source="ai-reflect" target="branch-a" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="arr-ai-b" style="strokeColor=#b85450;strokeWidth=2;" parent="1" source="ai-reflect" target="branch-b" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="arr-ai-c" style="strokeColor=#666;strokeWidth=2;" parent="1" source="ai-reflect" target="branch-c" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <!-- Retry loop -->
+        <mxCell id="retry-loop" value="🔄 Return to Phase 3 Executor for retry" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=14;dashed=1;" parent="1" vertex="1">
+          <mxGeometry x="112" y="840" width="280" height="42" as="geometry"/>
+        </mxCell>
+        <mxCell id="arr-a-retry" style="strokeColor=#d6b656;dashed=1;" parent="1" source="branch-a" target="retry-loop" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <!-- Final Report -->
+        <mxCell id="final-report" value="📊 &lt;b&gt;Final PR Report&lt;/b&gt;&lt;br&gt;&lt;br&gt;• Test result summary (✅/❌)&lt;br&gt;• Self-heal details&lt;br&gt;• Requirement traceability (AC → Scenario → Result)&lt;br&gt;• Seed traffic info" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=14;align=left;verticalAlign=top;spacingLeft=10;" parent="1" vertex="1">
+          <mxGeometry x="489" y="854" width="420" height="112" as="geometry"/>
+        </mxCell>
+        <mxCell id="arr-b-report" style="strokeColor=#82b366;strokeWidth=2;" parent="1" source="branch-b" target="final-report" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="arr-c-report" style="strokeColor=#82b366;strokeWidth=1;dashed=1;" parent="1" source="branch-c" target="final-report" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

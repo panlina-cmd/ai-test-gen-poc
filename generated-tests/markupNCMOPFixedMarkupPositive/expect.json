@@ -1,0 +1,21 @@
+{
+    "jsonrpc": "2.0",
+    "id": "#number",
+    "result": [
+        {
+            "adultMarkup": {
+                "code": "MOP",
+                "value": 20000.0
+            },
+            "childMarkup": {
+                "code": "MOP",
+                "value": 10000.0
+            },
+            "infantMarkup": {
+                "code": "MOP",
+                "value": 5000.0
+            },
+            "encryptedDebugInfo": "#string"
+        }
+    ]
+}

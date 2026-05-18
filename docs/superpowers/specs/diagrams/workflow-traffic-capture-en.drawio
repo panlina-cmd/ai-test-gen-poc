@@ -1,0 +1,86 @@
+<mxfile host="app.diagrams.net">
+  <diagram id="workflow-traffic-capture" name="Phase 1 - Traffic Capture &amp; Context Assembly">
+    <mxGraphModel dx="1540" dy="1260" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1540" pageHeight="1120" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="title" value="Phase 1: Traffic Capture &amp; Context Assembly" style="text;html=1;fontSize=14;fontStyle=1;align=center;" parent="1" vertex="1">
+          <mxGeometry x="420" y="28" width="700" height="42" as="geometry"/>
+        </mxCell>
+        <!-- Phase 1A: HAProxy -->
+        <mxCell id="p1a-box" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;dashed=1;" parent="1" vertex="1">
+          <mxGeometry x="70" y="112" width="672" height="280" as="geometry"/>
+        </mxCell>
+        <mxCell id="p1a-label" value="Phase 1A: HAProxy Recording (Zero Code Changes) ✅ Existing" style="text;html=1;fontSize=14;fontStyle=1;align=left;" parent="1" vertex="1">
+          <mxGeometry x="84" y="118" width="560" height="28" as="geometry"/>
+        </mxCell>
+        <mxCell id="p1a-service" value="fprtckt&lt;br&gt;(tested-service)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="112" y="182" width="182" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="p1a-haproxy" value="🔴 HAProxy&lt;br&gt;(recording mode)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="364" y="182" width="182" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="p1a-downstream" value="Downstream&lt;br&gt;Services" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="616" y="182" width="112" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="p1a-mb" value="💾 Mountebank&lt;br&gt;imposter.json&lt;br&gt;(357KB Existing Data)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="322" y="308" width="251" height="62" as="geometry"/>
+        </mxCell>
+        <mxCell id="p1a-arr1" value="request" style="strokeColor=#6c8ebf;strokeWidth=2;" parent="1" source="p1a-service" target="p1a-haproxy" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="p1a-arr2" value="proxy" style="strokeColor=#b85450;strokeWidth=2;" parent="1" source="p1a-haproxy" target="p1a-downstream" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="p1a-arr3" value="record" style="strokeColor=#82b366;strokeWidth=1;dashed=1;" parent="1" source="p1a-haproxy" target="p1a-mb" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <!-- Phase 1B: Feign Interceptor -->
+        <mxCell id="p1b-box" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;dashed=1;" parent="1" vertex="1">
+          <mxGeometry x="798" y="112" width="672" height="280" as="geometry"/>
+        </mxCell>
+        <mxCell id="p1b-label" value="Phase 1B: Feign Interceptor (Ingress Traffic) V2" style="text;html=1;fontSize=14;fontStyle=1;align=left;" parent="1" vertex="1">
+          <mxGeometry x="812" y="118" width="560" height="28" as="geometry"/>
+        </mxCell>
+        <mxCell id="p1b-client" value="Client&lt;br&gt;Request" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="840" y="182" width="112" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="p1b-interceptor" value="🔌 TrafficCapture&lt;br&gt;Interceptor&lt;br&gt;(Feign)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="1021" y="182" width="196" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="p1b-service2" value="fprtckt&lt;br&gt;handler" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="1302" y="182" width="125" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="p1b-s3" value="☁️ S3&lt;br&gt;fpr-test-seeds/&lt;br&gt;{service}/{endpoint}/{date}.jsonl" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="979" y="308" width="280" height="62" as="geometry"/>
+        </mxCell>
+        <mxCell id="p1b-arr1" style="strokeColor=#666;" parent="1" source="p1b-client" target="p1b-interceptor" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="p1b-arr2" style="strokeColor=#6c8ebf;" parent="1" source="p1b-interceptor" target="p1b-service2" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="p1b-arr3" value="async write (1%)" style="strokeColor=#82b366;dashed=1;" parent="1" source="p1b-interceptor" target="p1b-s3" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <!-- Context Assembly -->
+        <mxCell id="ctx-box" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" parent="1" vertex="1">
+          <mxGeometry x="210" y="475" width="1120" height="280" as="geometry"/>
+        </mxCell>
+        <mxCell id="ctx-label" value="Context Assembly → Context Bundle" style="text;html=1;fontSize=14;fontStyle=1;align=center;" parent="1" vertex="1">
+          <mxGeometry x="489" y="482" width="560" height="35" as="geometry"/>
+        </mxCell>
+        <mxCell id="ctx-pr" value="📝 &lt;b&gt;PR Diff&lt;/b&gt;&lt;br&gt;GitHub API&lt;br&gt;pulls/{pr}/files" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="251" y="546" width="210" height="84" as="geometry"/>
+        </mxCell>
+        <mxCell id="ctx-prd" value="📄 &lt;b&gt;PRD Requirements&lt;/b&gt;&lt;br&gt;PR description&lt;br&gt;→ Lark URL → Read" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="518" y="546" width="224" height="84" as="geometry"/>
+        </mxCell>
+        <mxCell id="ctx-seed" value="🌱 &lt;b&gt;Seed Traffic&lt;/b&gt;&lt;br&gt;Mountebank imposter&lt;br&gt;or S3 captures" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="798" y="546" width="224" height="84" as="geometry"/>
+        </mxCell>
+        <mxCell id="ctx-api" value="📐 &lt;b&gt;API Contract&lt;/b&gt;&lt;br&gt;Feign Interface&lt;br&gt;/ OpenAPI Spec" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="1078" y="546" width="210" height="84" as="geometry"/>
+        </mxCell>
+        <mxCell id="ctx-output" value="📋 &lt;b&gt;Context Bundle&lt;/b&gt; → Output to AI Planner" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=14;fontStyle=1;" parent="1" vertex="1">
+          <mxGeometry x="489" y="672" width="560" height="49" as="geometry"/>
+        </mxCell>
+        <mxCell id="ctx-arr1" style="strokeColor=#82b366;" parent="1" source="ctx-pr" target="ctx-output" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="ctx-arr2" style="strokeColor=#82b366;" parent="1" source="ctx-prd" target="ctx-output" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="ctx-arr3" style="strokeColor=#82b366;" parent="1" source="ctx-seed" target="ctx-output" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="ctx-arr4" style="strokeColor=#82b366;" parent="1" source="ctx-api" target="ctx-output" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <!-- Seed sources arrows -->
+        <mxCell id="seed-from-mb" style="strokeColor=#82b366;dashed=1;strokeWidth=1;" parent="1" source="p1a-mb" target="ctx-seed" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="seed-from-s3" style="strokeColor=#82b366;dashed=1;strokeWidth=1;" parent="1" source="p1b-s3" target="ctx-seed" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

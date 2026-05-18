@@ -9,9 +9,24 @@ from __future__ import annotations
 import logging
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 log = logging.getLogger(__name__)
+
+
+def _focus_filter(focus_apis: list[str]) -> Callable[[str], bool]:
+    """Build a predicate matching API paths against a focus list.
+
+    Each focus entry matches via substring against the API path, so
+    callers can pass either full paths (``/api/pricing/calculate``) or
+    coarser fragments (``calculate``) and both work.
+    """
+    needles = [f for f in focus_apis if f]
+
+    def keep(path: str) -> bool:
+        return any(n in path for n in needles)
+
+    return keep
 
 
 class CodeAnalyzer:
@@ -111,6 +126,9 @@ class CodeAnalyzer:
                 if method_name:
                     # Combine base_path and sub_path
                     full_path = self._combine_paths(base_path, sub_path)
+
+                    # Extract method body snippet for code context
+                    snippet = self._extract_method_body(content, method_name)
                     
                     apis.append({
                         "path": full_path,
@@ -118,6 +136,7 @@ class CodeAnalyzer:
                         "source_file": str(java_file.relative_to(self.repo_path)),
                         "handler_method": method_name,
                         "base_path": base_path,
+                        "code_snippet": snippet,
                     })
         
         return apis
@@ -155,6 +174,43 @@ class CodeAnalyzer:
         if match:
             return match.group(1)
         return None
+
+    def _extract_method_body(self, content: str, method_name: str, max_lines: int = 40) -> str:
+        """Extract the method body for a given method name.
+
+        Returns up to max_lines of the method body (from signature to closing brace).
+        This gives LLM context about what the handler actually does.
+        """
+        # Find the method signature
+        pattern = rf'(?:public|protected|private)?\s+\w+(?:<[^>]+>)?\s+{re.escape(method_name)}\s*\('
+        match = re.search(pattern, content)
+        if not match:
+            return ""
+
+        # Find the opening brace of the method
+        start = match.start()
+        brace_pos = content.find("{", match.end())
+        if brace_pos == -1:
+            return ""
+
+        # Track braces to find method end
+        depth = 0
+        end = brace_pos
+        for i in range(brace_pos, len(content)):
+            if content[i] == "{":
+                depth += 1
+            elif content[i] == "}":
+                depth -= 1
+                if depth == 0:
+                    end = i + 1
+                    break
+
+        snippet = content[start:end]
+        # Truncate to max_lines
+        lines = snippet.split("\n")
+        if len(lines) > max_lines:
+            lines = lines[:max_lines] + ["    // ... (truncated)"]
+        return "\n".join(lines)
 
     def _combine_paths(self, base: str, sub: str) -> str:
         """Combine base path and sub-path into full API path.
@@ -479,32 +535,43 @@ class CodeAnalyzer:
         )
         return report
 
-    def get_code_context(self) -> dict[str, Any]:
+    def get_code_context(
+        self, focus_apis: list[str] | None = None,
+    ) -> dict[str, Any]:
         """Produce a code context dict suitable for enhanced AC extraction.
 
         Combines API discovery, coverage mapping, and gap analysis into a
         single dict that can be passed to ac_extractor.extract_acs_with_code_context().
+        Includes code snippets for each handler so LLM understands the business logic.
+
+        Args:
+            focus_apis: When provided, restrict the returned context to API
+                paths in this list. Membership is checked by exact path match
+                first, then by substring (so caller can pass e.g.
+                ``["agent-fare-protector"]`` and pick up any matching paths).
+                When None, return the full inventory (back-compat behavior).
         """
         report = self.generate_gap_report()
-        
-        # Build a list of all APIs with handler_method
-        # For tested APIs, we need to look up handler_method from the gaps structure
-        # since tested items don't have it
+
+        # Discover APIs with code snippets
+        apis = self.discover_apis()
+        api_lookup = {a["path"]: a for a in apis}
+
         all_apis = []
-        
-        # Add gaps (these have all the info we need)
+
+        # Add gaps with code snippets
         for g in report["gaps"]:
+            api_info = api_lookup.get(g["path"])
+            snippet = api_info.get("code_snippet", "") if api_info else ""
             all_apis.append({
                 "method": g["method"],
                 "path": g["path"],
                 "handler_method": g["handler_method"],
                 "source_file": g["source_file"],
+                "code_snippet": snippet,
             })
-        
-        # Add tested APIs (need to get handler_method by re-discovering)
-        apis = self.discover_apis()
-        api_lookup = {a["path"]: a for a in apis}
-        
+
+        # Add tested APIs with code snippets
         for t in report["tested"]:
             api_info = api_lookup.get(t["path"])
             if api_info:
@@ -513,18 +580,28 @@ class CodeAnalyzer:
                     "path": t["path"],
                     "handler_method": api_info["handler_method"],
                     "source_file": t["source_file"],
+                    "code_snippet": api_info.get("code_snippet", ""),
                 })
-        
+
+        coverage_block = [{
+            "api_path": t["path"],
+            "scenario_count": t["scenario_count"],
+            "scenarios": t["scenarios"],
+        } for t in report["tested"]]
+        gaps_block = [{
+            "method": g["method"],
+            "path": g["path"],
+            "handler_method": g["handler_method"],
+        } for g in report["gaps"]]
+
+        if focus_apis:
+            keep = _focus_filter(focus_apis)
+            all_apis = [a for a in all_apis if keep(a["path"])]
+            coverage_block = [c for c in coverage_block if keep(c["api_path"])]
+            gaps_block = [g for g in gaps_block if keep(g["path"])]
+
         return {
             "apis": all_apis,
-            "coverage": [{
-                "api_path": t["path"],
-                "scenario_count": t["scenario_count"],
-                "scenarios": t["scenarios"],
-            } for t in report["tested"]],
-            "gaps": [{
-                "method": g["method"],
-                "path": g["path"],
-                "handler_method": g["handler_method"],
-            } for g in report["gaps"]],
+            "coverage": coverage_block,
+            "gaps": gaps_block,
         }

@@ -1,0 +1,31 @@
+{
+  "understanding": "Add a boundary test case for zero amount returning 400",
+  "updated_acs": [
+    {
+      "id": "AC1",
+      "given": "A valid pricing request with standard parameters",
+      "when": "The API receives the request at POST /v1/price",
+      "then": "The response returns 200 with computed price",
+      "confidence": 0.9,
+      "test_type": "service_test",
+      "reasoning": "Core happy path from PRD",
+      "needs_clarification": false,
+      "clarification_question": null
+    },
+    {
+      "id": "AC2",
+      "given": "A pricing request with amount = 0",
+      "when": "The API receives the request at POST /v1/price",
+      "then": "The response returns 400 Bad Request with error message indicating invalid amount",
+      "confidence": 0.85,
+      "test_type": "service_test",
+      "reasoning": "Boundary case added per PM clarification",
+      "needs_clarification": false,
+      "clarification_question": null
+    }
+  ],
+  "changes": [
+    {"ac_id": "AC1", "action": "modified", "detail": "unchanged, kept as-is"},
+    {"ac_id": "AC2", "action": "added", "detail": "New boundary case: amount=0 should return 400"}
+  ]
+}

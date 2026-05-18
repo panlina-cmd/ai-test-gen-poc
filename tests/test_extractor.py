@@ -85,3 +85,30 @@ def test_validation_rejects_invalid_test_type():
         assert "test_type" in str(e)
     else:
         raise AssertionError("expected ExtractorError")
+
+
+def test_clarify_acs_returns_updated_full_list():
+    current_acs = [
+        {
+            "id": "AC1",
+            "given": "g1",
+            "when": "w1",
+            "then": "t1",
+            "confidence": 0.9,
+            "test_type": "service_test",
+            "reasoning": "r1",
+            "needs_clarification": False,
+            "clarification_question": None,
+        }
+    ]
+
+    result = ac_extractor.clarify_acs(
+        current_acs,
+        "加一个边界场景：金额为0时应该返回400错误",
+        DOMAIN_CONTEXT,
+    )
+
+    assert result["understanding"]
+    assert [a["id"] for a in result["updated_acs"]] == ["AC1", "AC2"]
+    assert result["updated_acs"][1]["then"].startswith("The response returns 400")
+    assert any(c["action"] == "added" and c["ac_id"] == "AC2" for c in result["changes"])

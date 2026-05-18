@@ -307,6 +307,34 @@ class StateStore:
             ).fetchone()
         return _row_to_state(row) if row else None
 
+    def find_active_run_by_requester(self, requester: str, chat_id: str = "") -> Optional[RunState]:
+        """Fallback lookup: find the most recent active run started by *requester*.
+
+        When a user sends a follow-up command as a new top-level message
+        (instead of replying in the original thread), the thread_id won't
+        match.  This provides a best-effort match so the user isn't forced
+        to always reply in-thread.
+
+        If *chat_id* is provided we prefer runs whose thread_id starts with
+        a message in that chat, but since we don't store chat_id separately
+        this just returns the user's most recent active run.
+        """
+        if not requester:
+            return None
+        placeholders = ",".join("?" * len(_TERMINAL_STATUSES))
+        with self._connect() as conn:
+            row = conn.execute(
+                f"""
+                SELECT * FROM runs
+                WHERE requester = ?
+                  AND status NOT IN ({placeholders})
+                ORDER BY updated_at DESC
+                LIMIT 1
+                """,
+                (requester, *_TERMINAL_STATUSES),
+            ).fetchone()
+        return _row_to_state(row) if row else None
+
     def release_thread(self, thread_id: str) -> None:
         """Hint that the thread no longer has an active run.
 

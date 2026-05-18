@@ -1,0 +1,102 @@
+{
+    "jsonrpc": "2.0",
+    "method": "getNCRulesMarkup",
+    "id": 123456,
+    "source": "local",
+    "params": [
+        {
+            "currency": "ZAR",
+            "searchTime": 1616698800000,
+            "seatPublishedClass": "ECONOMY",
+            "funnelSource": {
+                "productType": "STANDALONE",
+                "profileGroup": "TRAVELOKA"
+            },
+            "userContext": {
+                "profileId": "22034914",
+                "cookieId": "1637494802862844467",
+                "userInterface": "mobile-android",
+                "userProfiles": {
+                    "CUSTOMER_LIFECYCLE": "CHAMPION"
+                }
+            },
+            "listSpecDetails": [
+                {
+                    "timeSpec": {
+                        "firstFlightDepartureTime": {
+                            "monthDayYear": {
+                                "month": 3,
+                                "day": 26,
+                                "year": 2021
+                            },
+                            "hourMinute": {
+                                "hour": 0,
+                                "minute": 0
+                            }
+                        },
+                        "lastFlightArrivalTime": {
+                            "monthDayYear": {
+                                "month": 3,
+                                "day": 26,
+                                "year": 2021
+                            },
+                            "hourMinute": {
+                                "hour": 14,
+                                "minute": 0
+                            }
+                        }
+                    },
+                    "connectingSpecs": [
+                        {
+                            "sourceAirport": "ADL",
+                            "destinationAirport": "DPS",
+                            "numOfSegment": 3
+                        }
+                    ],
+                    "adultFare": {
+                        "agentTotalFare": {
+                            "code": "ZAR",
+                            "value": 200
+                        },
+                        "airlineTotalFare": {
+                            "code": "ZAR",
+                            "value": 90
+                        },
+                        "airlineBaseFare": {
+                            "code": "ZAR",
+                            "value": 85
+                        }
+                    },
+                    "childFare": {
+                        "agentTotalFare": {
+                            "code": "ZAR",
+                            "value": 200
+                        },
+                        "airlineTotalFare": {
+                            "code": "ZAR",
+                            "value": 90
+                        },
+                        "airlineBaseFare": {
+                            "code": "ZAR",
+                            "value": 85
+                        }
+                    },
+                    "infantFare": {
+                        "agentTotalFare": {
+                            "code": "ZAR",
+                            "value": 200
+                        },
+                        "airlineTotalFare": {
+                            "code": "ZAR",
+                            "value": 90
+                        },
+                        "airlineBaseFare": {
+                            "code": "ZAR",
+                            "value": 85
+                        }
+                    }
+                }
+            ]
+        }
+    ]
+}

@@ -24,10 +24,15 @@ extract testable Acceptance Criteria (ACs) in Given/When/Then form.
 
 Step 1 — Extract ACs.
 
+**QUALITY OVER QUANTITY**: Only generate ACs that test meaningful business behavior
+described in the PRD. Do NOT invent scenarios beyond what the PRD states or implies.
+Target 5-12 ACs. Prefer fewer high-quality ACs over many shallow ones.
+
 Each AC MUST be:
 - Atomic (one assertion per AC; SPLIT compound criteria into multiple ACs).
 - Testable (observable input → observable output).
 - Implementation-agnostic (says WHAT, not HOW).
+- Directly traceable to a requirement in the PRD (not invented/speculative).
 
 For each AC, ALSO produce:
 - `confidence` ∈ [0,1]: how clearly the PRD specifies the criterion.

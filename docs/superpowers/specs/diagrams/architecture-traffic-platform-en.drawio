@@ -1,0 +1,112 @@
+<mxfile host="app.diagrams.net">
+  <diagram id="arch-traffic-platform" name="AI Traffic Mutation Platform - Architecture">
+    <mxGraphModel dx="1680" dy="1400" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1680" pageHeight="1260" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="title" value="AI-Driven Traffic Mutation &amp; E2E Orchestration Platform" style="text;html=1;fontSize=14;fontStyle=1;align=center;" parent="1" vertex="1">
+          <mxGeometry x="350" y="28" width="979" height="56" as="geometry"/>
+        </mxCell>
+        <mxCell id="trigger-box" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666;dashed=1;" parent="1" vertex="1">
+          <mxGeometry x="140" y="112" width="1400" height="98" as="geometry"/>
+        </mxCell>
+        <mxCell id="trigger-label" value="🎯 TRIGGER LAYER" style="text;html=1;fontSize=14;fontStyle=1;align=left;verticalAlign=top;" parent="1" vertex="1">
+          <mxGeometry x="154" y="118" width="280" height="28" as="geometry"/>
+        </mxCell>
+        <mxCell id="trigger-pr" value="📋 PR Opened/Updated&lt;br&gt;GitHub Actions" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="280" y="147" width="251" height="49" as="geometry"/>
+        </mxCell>
+        <mxCell id="trigger-manual" value="🤖 Manual Trigger&lt;br&gt;Lark Bot / API (V2)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=14;strokeDasharray=3;" parent="1" vertex="1">
+          <mxGeometry x="1050" y="147" width="251" height="49" as="geometry"/>
+        </mxCell>
+        <mxCell id="phase1-box" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;" parent="1" vertex="1">
+          <mxGeometry x="140" y="251" width="1400" height="196" as="geometry"/>
+        </mxCell>
+        <mxCell id="phase1-label" value="📦 Phase 1: Traffic Capture &amp; Context Assembly" style="text;html=1;fontSize=14;fontStyle=1;align=left;verticalAlign=top;" parent="1" vertex="1">
+          <mxGeometry x="154" y="259" width="489" height="28" as="geometry"/>
+        </mxCell>
+        <mxCell id="p1-diff" value="📝 &lt;b&gt;PR Diff&lt;/b&gt;&lt;br&gt;What code changed" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d6b656;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="196" y="308" width="224" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="p1-prd" value="📄 &lt;b&gt;PRD Requirements&lt;/b&gt;&lt;br&gt;Why it changed (PM intent)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d6b656;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="475" y="308" width="251" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="p1-seed" value="🌱 &lt;b&gt;Seed Traffic&lt;/b&gt;&lt;br&gt;What real data looks like&lt;br&gt;(Mountebank / S3)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d6b656;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="784" y="308" width="280" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="p1-contract" value="📐 &lt;b&gt;API Contract&lt;/b&gt;&lt;br&gt;Feign Interface / OpenAPI" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#d6b656;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="1120" y="308" width="266" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="p1-bundle" value="📋 Context Bundle" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=14;fontStyle=1;" parent="1" vertex="1">
+          <mxGeometry x="630" y="399" width="280" height="42" as="geometry"/>
+        </mxCell>
+        <mxCell id="p1-arr1" style="strokeColor=#d6b656;" parent="1" source="p1-diff" target="p1-bundle" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="p1-arr2" style="strokeColor=#d6b656;" parent="1" source="p1-prd" target="p1-bundle" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="p1-arr3" style="strokeColor=#d6b656;" parent="1" source="p1-seed" target="p1-bundle" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="p1-arr4" style="strokeColor=#d6b656;" parent="1" source="p1-contract" target="p1-bundle" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="arr-t-p1" style="strokeColor=#666;strokeWidth=2;" parent="1" source="trigger-pr" target="phase1-box" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="phase2-box" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;" parent="1" vertex="1">
+          <mxGeometry x="140" y="489" width="1400" height="168" as="geometry"/>
+        </mxCell>
+        <mxCell id="phase2-label" value="🧠 Phase 2: AI Mutation &amp; Orchestration" style="text;html=1;fontSize=14;fontStyle=1;align=left;verticalAlign=top;" parent="1" vertex="1">
+          <mxGeometry x="154" y="496" width="489" height="28" as="geometry"/>
+        </mxCell>
+        <mxCell id="p2-ai" value="🤖 &lt;b&gt;AI Planner (LLM)&lt;/b&gt;&lt;br&gt;&lt;br&gt;• Analyze code change semantics&lt;br&gt;• Understand PM business requirements&lt;br&gt;• Match relevant seed traffic&lt;br&gt;• Generate targeted mutations" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6;fontSize=14;align=left;" parent="1" vertex="1">
+          <mxGeometry x="280" y="532" width="350" height="112" as="geometry"/>
+        </mxCell>
+        <mxCell id="p2-yaml" value="📄 &lt;b&gt;YAML Spec&lt;/b&gt;&lt;br&gt;&lt;br&gt;• meta (PR/PRD info)&lt;br&gt;• seeds (real traffic)&lt;br&gt;• scenarios (setup → steps → mutations → assertions → teardown)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#9673a6;fontSize=14;align=left;" parent="1" vertex="1">
+          <mxGeometry x="840" y="532" width="489" height="112" as="geometry"/>
+        </mxCell>
+        <mxCell id="p2-arr" value="Generate" style="strokeColor=#9673a6;strokeWidth=2;" parent="1" source="p2-ai" target="p2-yaml" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="arr-p1-p2" style="strokeColor=#666;strokeWidth=2;" parent="1" source="p1-bundle" target="phase2-box" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="phase3-box" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" parent="1" vertex="1">
+          <mxGeometry x="140" y="700" width="1400" height="210" as="geometry"/>
+        </mxCell>
+        <mxCell id="phase3-label" value="⚡ Phase 3: Deterministic Execution &amp; Sandbox Isolation" style="text;html=1;fontSize=14;fontStyle=1;align=left;verticalAlign=top;" parent="1" vertex="1">
+          <mxGeometry x="154" y="707" width="489" height="28" as="geometry"/>
+        </mxCell>
+        <mxCell id="p3-sandbox" value="🐳 &lt;b&gt;Docker-compose Sandbox (Ephemeral)&lt;/b&gt;&lt;br&gt;&lt;br&gt;Postgres | MongoDB | Redis | LocalStack | Mountebank | HAProxy | CoreDNS&lt;br&gt;&lt;b&gt;+ tested-service (PR branch image)&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="196" y="749" width="630" height="112" as="geometry"/>
+        </mxCell>
+        <mxCell id="p3-executor" value="🐍 &lt;b&gt;Python Executor&lt;/b&gt;&lt;br&gt;&lt;br&gt;Parse YAML → Apply Mutations → HTTP calls → Collect Assertions" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="909" y="749" width="489" height="112" as="geometry"/>
+        </mxCell>
+        <mxCell id="p3-arr" value="HTTP" style="strokeColor=#82b366;strokeWidth=2;" parent="1" source="p3-executor" target="p3-sandbox" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="arr-p2-p3" style="strokeColor=#666;strokeWidth=2;" parent="1" source="p2-yaml" target="phase3-box" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="phase4-box" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" parent="1" vertex="1">
+          <mxGeometry x="140" y="951" width="1400" height="168" as="geometry"/>
+        </mxCell>
+        <mxCell id="phase4-label" value="🔄 Phase 4: Self-Heal &amp; Diagnosis" style="text;html=1;fontSize=14;fontStyle=1;align=left;verticalAlign=top;" parent="1" vertex="1">
+          <mxGeometry x="154" y="958" width="489" height="28" as="geometry"/>
+        </mxCell>
+        <mxCell id="p4-fail" value="❌ Assertion Failed&lt;br&gt;Error Context" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#b85450;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="210" y="1000" width="224" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="p4-reflect" value="🧠 AI Self-Reflection&lt;br&gt;Diagnose failure cause" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#b85450;fontSize=14;" parent="1" vertex="1">
+          <mxGeometry x="532" y="1000" width="251" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="p4-fix" value="A) Spec Error → Fix &amp; Retry&lt;br&gt;B) Real Bug → Mark FAIL&lt;br&gt;C) Infra Issue → Skip" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#b85450;fontSize=14;align=left;" parent="1" vertex="1">
+          <mxGeometry x="882" y="993" width="308" height="84" as="geometry"/>
+        </mxCell>
+        <mxCell id="p4-report" value="📊 PR Report" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=14;fontStyle=1;" parent="1" vertex="1">
+          <mxGeometry x="1274" y="1014" width="168" height="49" as="geometry"/>
+        </mxCell>
+        <mxCell id="p4-arr1" style="strokeColor=#b85450;" parent="1" source="p4-fail" target="p4-reflect" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="p4-arr2" style="strokeColor=#b85450;" parent="1" source="p4-reflect" target="p4-fix" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="p4-arr3" style="strokeColor=#b85450;" parent="1" source="p4-fix" target="p4-report" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="arr-p3-p4" value="If FAIL" style="strokeColor=#666;strokeWidth=2;" parent="1" source="phase3-box" target="phase4-box" edge="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="p4-loop" value="Retry (max 2x)" style="strokeColor=#b85450;strokeWidth=1;dashed=1;curved=1;" parent="1" source="p4-fix" target="p3-executor" edge="1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1512" y="1036"/>
+              <mxPoint x="1512" y="805"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="legend" value="&lt;b&gt;Legend&lt;/b&gt;:  🟡 Phase 1 Capture  |  🟣 Phase 2 AI Orchestration  |  🟢 Phase 3 Execution  |  🔴 Phase 4 Self-Heal" style="text;html=1;fontSize=14;align=center;fontColor=#666;" parent="1" vertex="1">
+          <mxGeometry x="280" y="1148" width="1120" height="28" as="geometry"/>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

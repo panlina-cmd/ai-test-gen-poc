@@ -1,0 +1,102 @@
+{
+    "jsonrpc": "2.0",
+    "method": "getNCRulesMarkup",
+    "id": 123456,
+    "source": "local",
+    "params": [
+        {
+            "currency": "MOP",
+            "searchTime": 1616743192076,
+            "seatPublishedClass": "ECONOMY",
+            "funnelSource": {
+                "productType": "STANDALONE",
+                "profileGroup": "TRAVELOKA"
+            },
+            "userContext": {
+                "profileId": "22034914",
+                "cookieId": "1637494802862844467",
+                "userInterface": "mobile-android",
+                "userProfiles": {
+                    "SCRAPPER": "GENERAL_SCRAPING_RULES"
+                }
+            },
+            "listSpecDetails": [
+                {
+                    "timeSpec": {
+                        "firstFlightDepartureTime": {
+                            "monthDayYear": {
+                                "month": 6,
+                                "day": 15,
+                                "year": 2021
+                            },
+                            "hourMinute": {
+                                "hour": 16,
+                                "minute": 5
+                            }
+                        },
+                        "lastFlightArrivalTime": {
+                            "monthDayYear": {
+                                "month": 6,
+                                "day": 15,
+                                "year": 2021
+                            },
+                            "hourMinute": {
+                                "hour": 20,
+                                "minute": 0
+                            }
+                        }
+                    },
+                    "connectingSpecs": [
+                        {
+                            "sourceAirport": "CGK",
+                            "destinationAirport": "DPS",
+                            "numOfSegment": 1
+                        }
+                    ],
+                    "adultFare": {
+                        "agentTotalFare": {
+                            "code": "MOP",
+                            "value": 500000
+                        },
+                        "airlineTotalFare": {
+                            "code": "MOP",
+                            "value": 450000
+                        },
+                        "airlineBaseFare": {
+                            "code": "MOP",
+                            "value": 400000
+                        }
+                    },
+                    "childFare": {
+                        "agentTotalFare": {
+                            "code": "MOP",
+                            "value": 400000
+                        },
+                        "airlineTotalFare": {
+                            "code": "MOP",
+                            "value": 350000
+                        },
+                        "airlineBaseFare": {
+                            "code": "MOP",
+                            "value": 300000
+                        }
+                    },
+                    "infantFare": {
+                        "agentTotalFare": {
+                            "code": "MOP",
+                            "value": 200000
+                        },
+                        "airlineTotalFare": {
+                            "code": "MOP",
+                            "value": 150000
+                        },
+                        "airlineBaseFare": {
+                            "code": "MOP",
+                            "value": 100000
+                        }
+                    }
+                }
+            ]
+        }
+    ]
+}
