@@ -724,22 +724,41 @@ seed:
 
 ### 5.6 Storage Backend
 
-```yaml
-phase_1_poc:
-  backend: "Local filesystem / SQLite"
-  path: "seeds/{endpoint_hash}/{date}/{seed_id}.json"
-  retention: "30 days"
-  max_seeds_per_endpoint: 100
+Seed 文件特点：大 body（KB~MB 级）、低频写入、需持久化、不可丢失。**统一使用 S3 存储**（不用 Redis，避免内存浪费和数据丢失风险）。
 
-phase_2_production:
+```yaml
+storage:
   backend: "S3"
   bucket: "fprtckt-test-seeds"
-  prefix: "seeds/v1/{endpoint}/{date}/"
+  prefix: "seeds/v1/{service}/{endpoint_hash}/{date}/"
+  format: "JSON (gzip compressed)"
   encryption: "SSE-S3"
+  
+  naming: "seeds/v1/fprtckt/calculate_v2/2026-05-19/{seed_id}.json.gz"
+  
+  index:
+    # 轻量索引存 DynamoDB / SQLite，用于快速查询
+    # S3 只做 blob 存储
+    backend: "DynamoDB (prod) / SQLite (POC)"
+    schema:
+      seed_id: "primary key"
+      endpoint: "GSI - 按 endpoint 查询"
+      recorded_at: "sort key - 按时间排序"
+      service_version: "记录来源版本"
+      tags: "error / slow / large_payload"
+  
   lifecycle:
-    - transition_to_IA: 7 days
-    - expire: 30 days
-  access: "IAM role - test-gen-service only"
+    transition_to_IA: 7 days      # 7天后转 Infrequent Access
+    transition_to_glacier: 60 days # 60天后转 Glacier（保留用于历史对比）
+    expire: 180 days               # 180天后删除
+  
+  limits:
+    max_seeds_per_endpoint: 200    # 每个 endpoint 最多保留 200 个
+    max_body_size: 2MB             # 超过 2MB 只存 schema + 关键字段
+    
+  access:
+    write: "fprtckt service IAM role (recording filter)"
+    read: "test-gen-service IAM role (context agent)"
 ```
 
 ### 5.7 Seed 在 Pipeline 中的使用
