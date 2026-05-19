@@ -20,10 +20,12 @@
 
 | 触发源 | 模式 | 输入 |
 |--------|------|------|
-| PR Webhook | `shadow_comparison` | PR diff + base branch |
+| PR Webhook | `shadow_comparison` | PR diff + PR summary/description + base branch |
 | Lark Bot `@testgen genspec` | `feature` | PRD link / 文本描述 |
 | Lark Bot `@testgen regression` | `regression` | API path / 最近变更 |
 | 定时任务 (Cron) | `regression` | 高频 API 列表 |
+
+> **PR Summary 作为 Design Context：** PR 触发时，Planner Agent 自动从 PR description/summary 中提取 dev 的变更意图、预期行为和边界条件，作为高优先级上下文（优先于纯 diff 分析）。Dev 无需额外操作，正常写 PR summary 即可。
 
 ---
 
@@ -148,14 +150,26 @@ planner_agent:
   
   logic:
     - 分析 trigger 类型 → 确定 mode (feature/regression/shadow_comparison)
-    - 识别目标 endpoints (从 PRD/diff 中提取关键词，匹配知识库)
+    - PR trigger → 解析 PR summary/description 提取 dev 意图:
+        - 变更目的 (what & why)
+        - 预期行为变更 (哪些 endpoint 受影响)
+        - dev 已知的边界条件
+        - 关联的 Lark Doc / PRD 链接
+    - 识别目标 endpoints (从 PR summary + diff 中提取关键词，匹配知识库)
     - 制定 context 收集策略：
-        - PR trigger → need: diff, seeds, feature_controls, call_chain
+        - PR trigger → need: pr_summary, diff, seeds, feature_controls, call_chain
         - PRD trigger → need: prd_text, related_endpoints, seeds
         - Regression → need: api_path, recent_changes, historical_seeds
     - 确定 generation 策略：
         - 新功能 → feature mode (边界值 + 等价类 + 异常路径)
         - 回归 → regression mode (shadow comparison + diff assertions)
+    
+  context_priority:  # PR 触发时的上下文优先级
+    1: "PR summary/description (dev 意图，最权威)"
+    2: "Code diff (实际改动)"
+    3: "知识库 (endpoint 架构、call chain)"
+    4: "Lark Doc (如 PR summary 中有链接则抓取)"
+    5: "Seeds (历史流量样本)"
     
   knowledge_injection:
     - 服务架构知识 (10 APIs, 37 endpoints)
