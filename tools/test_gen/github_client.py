@@ -384,26 +384,38 @@ class _RealBackend:
         }
 
     def get_pr_diff(self, *, pr_number: int) -> str:
-        # PyGithub exposes individual file patches but not the unified diff
-        # blob; fetch <html_url>.diff via the URL it returns.
-        import urllib.request
+        # Use GitHub API diff endpoint for private repos
+        import httpx
         pr = self._repo.get_pull(pr_number)
         token = os.environ.get("GITHUB_TOKEN", "")
-        req = urllib.request.Request(
-            f"{pr.html_url}.diff",
-            headers={
-                "Accept": "application/vnd.github.v3.diff",
-                "Authorization": f"token {token}",
-                "User-Agent": "ai-test-gen-poc",
-            },
-        )
+        api_url = os.environ.get("GITHUB_API_URL", "https://api.github.com")
+        diff_url = f"{api_url}/repos/{self.repo_name}/pulls/{pr_number}"
         try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                return resp.read().decode("utf-8", errors="replace")
+            r = httpx.get(
+                diff_url,
+                headers={
+                    "Accept": "application/vnd.github.v3.diff",
+                    "Authorization": f"token {token}",
+                    "User-Agent": "ai-test-gen-poc",
+                },
+                timeout=30.0,
+                follow_redirects=True,
+            )
+            r.raise_for_status()
+            return r.text
         except Exception as exc:
-            raise GithubClientError(
-                f"get_pr_diff({pr_number}) failed: {exc}"
-            ) from exc
+            # Fallback: synthesize from file patches
+            try:
+                files = pr.get_files()
+                parts = []
+                for f in files:
+                    patch = getattr(f, "patch", "") or ""
+                    parts.append(f"diff --git a/{f.filename} b/{f.filename}\n{patch}")
+                return "\n".join(parts)
+            except Exception:
+                raise GithubClientError(
+                    f"get_pr_diff({pr_number}) failed: {exc}"
+                ) from exc
 
     def get_file_content(self, *, branch: str, path: str) -> str:
         try:
