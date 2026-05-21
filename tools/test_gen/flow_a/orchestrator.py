@@ -591,6 +591,28 @@ def _parse_spec_yaml(spec_yaml: str) -> dict[str, Any]:
         return {"meta": {}, "scenarios": [], "_raw": spec_yaml}
 
 
+def _classify_intent(intent_text: str) -> str:
+    """Classify a scenario intent string into a standard category.
+
+    When the LLM puts the full scenario description in 'intent' (instead of
+    using a separate 'name' field), this extracts the category.
+    """
+    lower = intent_text.lower()
+    if "fallback" in lower:
+        return "edge_case"
+    if "warning" in lower or "abnormal" in lower:
+        return "verify_requirement"
+    if "boundary" in lower or "zero" in lower or "empty" in lower or "null" in lower:
+        return "boundary"
+    if "error" in lower or "invalid" in lower or "fail" in lower or "reject" in lower:
+        return "error_handling"
+    if "regression" in lower:
+        return "regression"
+    if "disabled" in lower or "normal" in lower or "happy" in lower:
+        return "happy_path"
+    return "feature"
+
+
 # ─────────────────────── PR comment formatting ───────────────────────
 
 
@@ -641,8 +663,18 @@ def _format_spec_comment(
         lines.append("")
 
     lines.append(f"**Scenarios ({len(scenarios)}):**")
-    for s in scenarios:
+    lines.append("")
+    lines.append("| # | Priority | Scenario | Intent |")
+    lines.append("|---|----------|----------|--------|")
+    for i, s in enumerate(scenarios, 1):
         intent = s.get("intent", "")
+        # LLM sometimes puts the scenario name in 'intent' field instead of 'name'
+        name = s.get("name") or s.get("description") or ""
+        if not name:
+            # intent contains the full description, extract a short name
+            name = intent
+            intent = _classify_intent(intent)
+        priority = s.get("priority", "-")
         intent_emoji = {
             "verify_requirement": "✅",
             "happy_path": "✅",
@@ -651,17 +683,29 @@ def _format_spec_comment(
             "boundary": "🔲",
             "edge_case": "🔲",
             "error_handling": "❌",
-        }.get(intent, "•")
-        name = s.get("name", "unnamed")
-        priority = s.get("priority", "")
-        priority_str = f" [{priority}]" if priority else ""
-        lines.append(f"- {intent_emoji} {name} (`{intent}`){priority_str}")
+            "feature": "✅",
+            "negative": "❌",
+        }.get(intent, "🧪")
+        lines.append(f"| {i} | {priority} | {intent_emoji} {name} | `{intent}` |")
 
     # Pipeline progress summary
     if pipeline_state and pipeline_state.get("progress"):
-        lines.extend(["", "<details><summary>🔍 Pipeline Progress</summary>", ""])
+        lines.extend(["", "<details><summary>🔍 Pipeline Execution Details</summary>", ""])
+        lines.append("| Stage | Status | Details |")
+        lines.append("|-------|--------|---------|")
         for msg in pipeline_state["progress"]:
-            lines.append(msg)
+            # Parse progress message: first line is title, rest are details
+            msg_lines = msg.strip().split("\n")
+            title_line = msg_lines[0].strip() if msg_lines else ""
+            detail_parts = []
+            for dl in msg_lines[1:]:
+                dl = dl.strip().lstrip("•").strip()
+                if dl:
+                    detail_parts.append(dl)
+            details = " · ".join(detail_parts[:4])
+            if len(detail_parts) > 4:
+                details += " …"
+            lines.append(f"| {title_line} | | {details} |")
         lines.extend(["", "</details>"])
 
     lines.extend([
@@ -714,40 +758,37 @@ def _send_lark_notification(
     try:
         client = lark_im.LarkIMClient()
 
-        # Main notification message
+        # Main notification message with table
         quality_emoji = {"GO": "✅", "GO_WITH_WARNINGS": "⚠️", "NO_GO": "❌"}.get(quality, "❓")
         text = (
             f"{mention_text}"
-            f"🤖 AI Test Spec Generated for PR #{pr_number}\n\n"
-            f"{quality_emoji} Quality: {quality} | Coverage: {coverage}% | Confidence: {confidence}%\n"
-            f"📝 Scenarios: {len(scenarios)} (review rounds: {review_round})\n"
+            f"🤖 **AI Test Spec Generated** — PR #{pr_number}\n\n"
+            f"| Metric | Value |\n"
+            f"|--------|-------|\n"
+            f"| Quality Gate | {quality_emoji} {quality} |\n"
+            f"| Coverage | {coverage}% |\n"
+            f"| Confidence | {confidence}% |\n"
+            f"| Scenarios | {len(scenarios)} |\n"
+            f"| Review Rounds | {review_round} |\n\n"
         )
 
-        # List scenarios briefly
+        # Scenarios table
         if scenarios:
-            text += "\n"
-            for s in scenarios[:8]:
-                intent = s.get("intent", "")
-                name = s.get("name", "unnamed")
-                priority = s.get("priority", "")
-                text += f"  • [{priority}] {name} ({intent})\n"
-            if len(scenarios) > 8:
-                text += f"  • ... and {len(scenarios) - 8} more\n"
+            text += "| # | Priority | Scenario |\n"
+            text += "|---|----------|----------|\n"
+            for i, s in enumerate(scenarios[:12], 1):
+                name = s.get("name") or s.get("intent", "unnamed")
+                priority = s.get("priority", "-")
+                text += f"| {i} | {priority} | {name} |\n"
+            if len(scenarios) > 12:
+                text += f"| | | ... +{len(scenarios) - 12} more |\n"
 
         text += (
             f"\n🔗 Review & approve: {pr_url}\n"
-            f"💬 Commands: `/approve-spec` or `/refine-spec <feedback>`"
+            f"💬 `/approve-spec` · `/refine-spec <feedback>`"
         )
 
         client.send_text(chat_id, text, receive_id_type="chat_id")
-
-        # If pipeline had progress messages, send them as a follow-up
-        progress = (pipeline_state or {}).get("progress", [])
-        if progress:
-            progress_text = "📊 Pipeline Progress:\n" + "\n".join(progress)
-            if len(progress_text) > 3000:
-                progress_text = progress_text[:3000] + "\n...(truncated)"
-            client.send_text(chat_id, progress_text, receive_id_type="chat_id")
 
     except Exception as exc:
         log.warning("Lark notification failed: %s", exc)
