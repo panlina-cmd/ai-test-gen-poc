@@ -56,6 +56,8 @@ COMMAND_NAMES = (
     "genrules",
     "genspec",
     "regression",
+    "replay",
+    "agent",
 )
 
 # Anything we don't recognise (or messages that aren't @-mentions of us)
@@ -644,6 +646,9 @@ HELP_TEXT = (
     "(verify_requirement + regression + boundary scenarios)\n"
     "- `@testgen regression [endpoint]` — generate regression YAML spec "
     "(replay + snapshot assertions from recorded traffic)\n"
+    "- `@testgen regression --full [--api <filter>]` — AI-powered full regression "
+    "(analyzes real seeds, generates comprehensive test scenarios via LLM)\n"
+    "- `@testgen regression --full --pr` — same as above + creates PR in fpr-fprtckt\n"
     "- `@testgen genrules <CURRENCY>` — generate NC pricing rules test cases\n"
     "\n"
     "**── Other ──**\n"
@@ -788,14 +793,169 @@ def dispatch(
             return Reply(text=result["reply_text"])
 
         if command.name == "regression":
-            # regression [endpoint_filter]
+            # regression [--api <filter>] [--full] [--pr]
+            # --full: uses real seeds + LLM to generate comprehensive regression spec
+            # --pr: also creates a PR in fpr-fprtckt with the generated spec
+            # Without --full: uses the old rule-based spec generator
             raw_arg = command.args[0] if command.args else ""
-            result = service._generate_regression_spec(
-                store, domain_context,
-                endpoint_filter=raw_arg.strip(),
-                thread_id=thread_id,
+
+            use_full = "--full" in raw_arg
+            create_pr = "--pr" in raw_arg
+            raw_arg_clean = raw_arg.replace("--full", "").replace("--pr", "").strip()
+
+            # Parse --api flag
+            api_filter = ""
+            if "--api" in raw_arg_clean:
+                parts = re.split(r'--api\s+', raw_arg_clean)
+                if len(parts) > 1:
+                    api_filter = parts[1].strip()
+            else:
+                api_filter = raw_arg_clean
+
+            if use_full:
+                from tools.test_gen.replay.full_regression import run_full_regression
+                try:
+                    report = run_full_regression(
+                        api_filter=api_filter if api_filter else None,
+                        create_pr=create_pr,
+                    )
+                    if len(report) > 3500:
+                        summary = report[:3500] + "\n\n... (truncated, full report saved to /tmp/full-regression-spec.md)"
+                    else:
+                        summary = report
+                    return Reply(text=summary)
+                except Exception as e:
+                    return Reply(text=f"❌ **Full Regression Failed**\n```\n{e}\n```")
+            else:
+                result = service._generate_regression_spec(
+                    store, domain_context,
+                    endpoint_filter=api_filter,
+                    thread_id=thread_id,
+                )
+                return Reply(text=result["reply_text"])
+
+        if command.name == "replay":
+            # replay --pr <pr_url_or_context> [--api <endpoint_filter>]
+            # Runs the seed replay regression pipeline
+            raw_arg = command.args[0] if command.args else ""
+            from tools.test_gen.replay.regression_pipeline import run_regression_pipeline
+
+            # Parse flags: --pr and --api
+            pr_context = ""
+            api_filter = ""
+            parts = re.split(r'--(pr|api)\s+', raw_arg)
+            for i in range(1, len(parts) - 1, 2):
+                flag, value = parts[i], parts[i + 1].strip()
+                if flag == "pr":
+                    pr_context = value
+                elif flag == "api":
+                    api_filter = value
+
+            try:
+                report = run_regression_pipeline(
+                    pr_context=pr_context if pr_context else None,
+                    api_filter=api_filter if api_filter else None,
+                )
+                # Truncate if too long for Lark message
+                if len(report) > 3500:
+                    summary = report[:3500] + "\n\n... (truncated, full report in CI)"
+                else:
+                    summary = report
+                return Reply(text=summary)
+            except Exception as e:
+                return Reply(text=f"❌ **Replay Pipeline Failed**\n```\n{e}\n```")
+
+        if command.name == "agent":
+            # agent supports multiple input sources:
+            #   @testgen agent --prd <url/text> --design <url/text> --pr <url/text>
+            #   @testgen agent <free text>
+            raw_arg = " ".join(command.args) if command.args else ""
+            if not raw_arg:
+                return Reply(
+                    text=(
+                        "Usage:\n"
+                        "• `@testgen agent <free text description>`\n"
+                        "• `@testgen agent --prd <PRD URL or text>`\n"
+                        "• `@testgen agent --pr <PR URL or description>`\n"
+                        "• `@testgen agent --design <Tech Design URL or text>`\n\n"
+                        "可组合多个来源:\n"
+                        "• `@testgen agent --prd <PRD> --design <Tech Design> --pr <PR>`\n\n"
+                        "Runs the 6-agent LangGraph pipeline:\n"
+                        "Planner → Context → Generator → Reviewer → Executor → Quality Gate"
+                    ),
+                    is_error=True,
+                )
+            
+            # Parse multiple --flags from raw_arg
+            sources = {}
+            # Split on --(flag) boundaries — works even without space before --
+            flags = re.split(r'--(prd|pr|design|tech|context)\s+', raw_arg)
+            # flags = ['', 'prd', 'value1', 'design', 'value2', ...]
+            # First element is anything before the first flag (usually empty)
+            
+            if len(flags) >= 3:
+                # Skip the first element (pre-flag text, usually empty)
+                i = 1
+                while i < len(flags) - 1:
+                    key = flags[i]
+                    value = flags[i + 1].strip()
+                    # Normalize --tech to --design
+                    normalized_key = "design" if key == "tech" else key
+                    sources[normalized_key] = value
+                    i += 2
+                # If there was text before the first flag, add as context
+                if flags[0].strip():
+                    sources["text"] = flags[0].strip()
+            else:
+                # No flags matched — treat entire input as free text
+                sources["text"] = raw_arg.strip()
+            
+            # Determine trigger type (priority: pr > prd > design > text)
+            if "pr" in sources:
+                trigger_type = "pr"
+            elif "prd" in sources:
+                trigger_type = "genspec"
+            else:
+                trigger_type = "genspec"
+            
+            # Build combined input text with clear section markers
+            input_parts = []
+            if "prd" in sources:
+                input_parts.append(f"[PRD]\n{sources['prd']}")
+            if "design" in sources:
+                input_parts.append(f"[Tech Design]\n{sources['design']}")
+            if "pr" in sources:
+                input_parts.append(f"[PR]\n{sources['pr']}")
+            if "context" in sources:
+                input_parts.append(f"[Additional Context]\n{sources['context']}")
+            if "text" in sources:
+                input_parts.append(sources["text"])
+            
+            input_text = "\n\n---\n\n".join(input_parts)
+
+            # Run pipeline async with progress updates
+            from .agents.bot_integration import run_agent_pipeline_async
+            im_client = _im_client()
+
+            run_agent_pipeline_async(
+                input_text=input_text,
+                trigger_type=trigger_type,
+                chat_id=chat_id,
+                message_id=message_id,
+                im_client=im_client,
             )
-            return Reply(text=result["reply_text"])
+            
+            # Build launch summary
+            source_labels = [f"`--{k}`: {v[:60]}..." for k, v in sources.items()]
+            return Reply(
+                text=(
+                    "🤖 **Agent Pipeline Launched**\n\n"
+                    f"Mode: `{trigger_type}`\n"
+                    f"Sources ({len(sources)}):\n"
+                    + "\n".join(f"  • {lbl}" for lbl in source_labels) + "\n\n"
+                    "Progress updates will follow in this thread."
+                )
+            )
 
         # Every other command needs an active run for this thread.
         # In regular groups, thread replies may have root_id instead of

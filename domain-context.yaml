@@ -101,3 +101,12 @@ payload_samples:
 
 # NC Pricing Rules knowledge layer (new)
 nc_rules_path: "service-test/service/fprtckt/test-infrastructure/data/localstack/s3/fpr-fprncr-ncrules-ap-southeast-1-354767975881-1261884dfe321f69/fpc.pricingNCRules"
+
+# Lark notification config for Flow A
+lark_notification:
+  # Chat ID of the bot group where progress updates are posted
+  chat_id: ""  # Fill with actual oc_ chat_id
+  # GitHub username → Lark open_id mapping (for @mentions)
+  user_map:
+    # "github_username": "ou_xxxxx"
+    "panlina": ""  # Fill with actual open_id

@@ -1,0 +1,36 @@
+{
+  "id" : "741033e7-592e-4914-88a8-e6ce07a5b951",
+  "name" : "calculate_connecting",
+  "request" : {
+    "url" : "/calculate/connecting",
+    "method" : "POST",
+    "headers" : {
+      "Content-Type" : {
+        "equalTo" : "application/json"
+      },
+      "Accept" : {
+        "equalTo" : "*/*"
+      },
+      "X-Request-ID" : {
+        "equalTo" : "seed-recording-1779183518725989000"
+      }
+    },
+    "bodyPatterns" : [ {
+      "equalToJson" : "{\n    \"jsonrpc\": \"2.0\",\n    \"method\": \"calculateConnectingFare\",\n    \"id\": 2,\n    \"source\": \"regression-seed-recording\",\n    \"params\": [\n      {\n        \"searchSpec\": {\n          \"currentTimeMillis\": 1716000000000,\n          \"userInterface\": \"DESKTOP_WEB\",\n          \"searchSpecSeatPublishedClass\": \"ECONOMY\",\n          \"searchSpecCurrency\": \"IDR\",\n          \"numberOfSeats\": { \"numAdults\": 2, \"numChildren\": 1, \"numInfants\": 1 },\n          \"ticketIntegratorType\": \"REGULAR\",\n          \"locale\": \"en_ID\",\n          \"cookieId\": \"seed-rec-002\"\n        },\n        \"processingSpec\": {\n          \"profileFunnelSpec\": {\n            \"groupType\": \"TRAVELOKA\",\n            \"productType\": \"STANDALONE\",\n            \"profileName\": \"DEFAULT\"\n          },\n          \"userProfile\": {},\n          \"calculateLoyaltyPoint\": true,\n          \"completeInventoryFromOneProvider\": true,\n          \"sourceFunnel\": \"SEARCH\"\n        },\n        \"searchResultPerConnecting\": [\n          {\n            \"providerId\": \"SJ_c\",\n            \"highestSeatPublishedClass\": \"ECONOMY\",\n            \"routes\": [\n              {\n                \"segments\": [\n                  {\n                    \"airlineId\": \"SJ\",\n                    \"brandId\": \"SJ\",\n                    \"flightCode\": \"SJ-112\",\n                    \"sourceAirport\": \"SUB\",\n                    \"destinationAirport\": \"SIN\",\n                    \"subclass\": \"L\",\n                    \"farebasis\": \"LRTID\",\n                    \"departDate\": { \"month\": 7, \"day\": 20, \"year\": 2026 },\n                    \"arrivalDate\": { \"month\": 7, \"day\": 20, \"year\": 2026 },\n                    \"departTime\": { \"hour\": 14, \"minute\": 30 },\n                    \"arrivalTime\": { \"hour\": 18, \"minute\": 0 }\n                  }\n                ]\n              }\n            ],\n            \"providerFare\": {\n              \"adultFareBreakdown\": {\n                \"baseFare\": { \"currency\": \"IDR\", \"amount\": 1500000 },\n                \"additionalFare\": { \"currency\": \"IDR\", \"amount\": 100000 },\n                \"totalFare\": { \"currency\": \"IDR\", \"amount\": 1600000 }\n              }\n            }\n          }\n        ]\n      }\n    ]\n  }",
+      "ignoreArrayOrder" : true,
+      "ignoreExtraElements" : true
+    } ]
+  },
+  "response" : {
+    "status" : 200,
+    "body" : "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":[{\"budgetId\":\"\",\"summary\":{\"priceDisplayAdult\":{\"currency\":\"IDR\",\"amount\":1775000},\"priceCutDisplayAdult\":{\"currency\":\"IDR\",\"amount\":1775000}},\"connectingFare\":{\"adultFareOnePax\":{\"airlineTotalFare\":{\"currency\":\"IDR\",\"amount\":1600000},\"airlinePublishedFare\":{\"currency\":\"IDR\",\"amount\":1600000},\"airlineBaseFare\":{\"currency\":\"IDR\",\"amount\":1500000},\"agentTotalFare\":{\"currency\":\"IDR\",\"amount\":1775000},\"estimatedNtaFare\":{\"currency\":\"IDR\",\"amount\":1600000}},\"childFareOnePax\":{\"airlineTotalFare\":{\"currency\":\"IDR\",\"amount\":1600000},\"airlinePublishedFare\":{\"currency\":\"IDR\",\"amount\":1600000},\"airlineBaseFare\":{\"currency\":\"IDR\",\"amount\":1500000},\"agentTotalFare\":{\"currency\":\"IDR\",\"amount\":1775000},\"estimatedNtaFare\":{\"currency\":\"IDR\",\"amount\":1600000}},\"infantFareOnePax\":{\"airlineTotalFare\":{\"currency\":\"IDR\",\"amount\":1600000},\"airlinePublishedFare\":{\"currency\":\"IDR\",\"amount\":1600000},\"airlineBaseFare\":{\"currency\":\"IDR\",\"amount\":1500000},\"agentTotalFare\":{\"currency\":\"IDR\",\"amount\":1600000},\"estimatedNtaFare\":{\"currency\":\"IDR\",\"amount\":1600000}},\"loyaltyPointInfo\":{\"rate\":0.12,\"constant\":0},\"obscuredDebugInfo\":\"dE21MBZxVeSW6UTH2Eo63tOTmHNrY2a9/rMHlqMQIw+eZBQFI5NPLGy3PTHu2q49eNb95LHkDZv7k7CuoyXJ+JE6fUFHKE2RMZ+SNRmkXAxJJr5QW+RkqWMWhXsGs+cPDv7TaW61xuZ0NgE8dFJuUMmJ0MZssPMc+Ui7l1KoNMrGgLCUQvE2IWne1dSIhjwopgUzB2PBzJ3Sm0SY1N5kRLjcHX3ISvfKRiQoNwPsNWfGclSD1SfWBU9b4J4bsr1qXg4B9q+vY25svKf61nxSuOsuTNlGc90MkoymvIN5fMCc0ntBQri29NLZgoslvm/IVSzAJwxZNAY6xiMGaX1BtlsSAY/bH8y4vigChRXCOhiyAnyBJp8BhdiWLMfj5pimt/CckS4Wb4VFdxDJINp3Y71vVm1eruXHLM4nbVppzCOaxtNnHns4jnzvuOUq7HOYZ4rrAOix30OMX+HQJLAULxKbPR2f1P/SPwXNY4VOWUMidUkPGcYvnJ0ZNJYToGfZi/NC+qSqCu3ybgPAWnCO6q3IPcD+HDFRi4qSXzPtvEjiZ24wN0m+KlTlwy4SlMXqzBcStQKyuLXgRUZzSeR+epNjf8PwmxVdR4M6CDt01unlr6LX7w3pVhOlx9391YYu/ickKZb+woVZEbxUBrPjOA/fONrKhMjMzuKwL/ZIZ/0zbKDw7OEws9OS/WdIVFnYrN0/YdHMPfi2sGmCHBJCKFlAi0lo5eSwLrVd9Bs73/InqTXaITTwPciA9f6PYWY0ogWeZ+80/m0+dnm/GGdqZc+K8Bmlt4AbmOUxVtBZGbvfA7OvyySuOdbzUbuEq9+h4jMoCyNJqXk=\"},\"priceId\":[],\"calculationConversionTableId\":1775805484471,\"pricingInfo\":{}}]}",
+    "headers" : {
+      "vary" : "accept-encoding",
+      "Date" : "Tue, 19 May 2026 09:38:39 GMT",
+      "Content-Type" : "application/json;charset=utf-8"
+    }
+  },
+  "uuid" : "741033e7-592e-4914-88a8-e6ce07a5b951",
+  "persistent" : true,
+  "insertionIndex" : 12
+}

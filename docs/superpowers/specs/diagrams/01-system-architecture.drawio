@@ -1,0 +1,146 @@
+<mxfile host="app.diagrams.net" modified="2026-05-20T02:00:00.000Z" agent="draw.io" version="24.0.0">
+  <diagram id="system-arch" name="System Architecture">
+    <mxGraphModel dx="1422" dy="762" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1169" pageHeight="827" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- Trigger Layer -->
+        <mxCell id="trigger-bg" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="100" y="40" width="900" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="trigger-label" value="Trigger Layer" style="text;html=1;align=left;verticalAlign=middle;resizable=0;points=[];autosize=1;strokeColor=none;fillColor=none;fontSize=14;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="120" y="45" width="120" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="t1" value="PR Webhook" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="150" y="70" width="140" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="t2" value="Lark Bot&#xa;(@testgen)" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="320" y="70" width="140" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="t3" value="Cron" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="490" y="70" width="140" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="t4" value="GitHub Actions" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="660" y="70" width="140" height="40" as="geometry" />
+        </mxCell>
+
+        <!-- Arrow trigger to agents -->
+        <mxCell id="arrow1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" parent="1" source="trigger-bg" target="agent-bg">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Agent Layer -->
+        <mxCell id="agent-bg" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="100" y="160" width="900" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="agent-label" value="LangGraph Multi-Agent Pipeline" style="text;html=1;align=left;verticalAlign=middle;resizable=0;points=[];autosize=1;strokeColor=none;fillColor=none;fontSize=14;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="120" y="163" width="270" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="a1" value="Planner" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;" vertex="1" parent="1">
+          <mxGeometry x="130" y="200" width="110" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="a2" value="Context" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;" vertex="1" parent="1">
+          <mxGeometry x="260" y="200" width="110" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="a3" value="Generator" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;" vertex="1" parent="1">
+          <mxGeometry x="390" y="200" width="110" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="a4" value="Reviewer" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;" vertex="1" parent="1">
+          <mxGeometry x="520" y="200" width="110" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="a5" value="Executor" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;" vertex="1" parent="1">
+          <mxGeometry x="650" y="200" width="110" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="a6" value="Quality Gate" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;" vertex="1" parent="1">
+          <mxGeometry x="780" y="200" width="110" height="40" as="geometry" />
+        </mxCell>
+        <!-- Arrows between agents -->
+        <mxCell id="aa1" style="edgeStyle=orthogonalEdgeStyle;" edge="1" parent="1" source="a1" target="a2"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="aa2" style="edgeStyle=orthogonalEdgeStyle;" edge="1" parent="1" source="a2" target="a3"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="aa3" style="edgeStyle=orthogonalEdgeStyle;" edge="1" parent="1" source="a3" target="a4"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="aa4" style="edgeStyle=orthogonalEdgeStyle;" edge="1" parent="1" source="a4" target="a5"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="aa5" style="edgeStyle=orthogonalEdgeStyle;" edge="1" parent="1" source="a5" target="a6"><mxGeometry relative="1" as="geometry" /></mxCell>
+
+        <!-- Arrow agents to execution -->
+        <mxCell id="arrow2" style="edgeStyle=orthogonalEdgeStyle;rounded=1;" edge="1" parent="1" source="agent-bg" target="exec-bg">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Execution Engine Layer -->
+        <mxCell id="exec-bg" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="100" y="300" width="900" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="exec-label" value="Spec Execution Engine" style="text;html=1;align=left;verticalAlign=middle;resizable=0;points=[];autosize=1;strokeColor=none;fillColor=none;fontSize=14;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="120" y="303" width="190" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="e1" value="YAML Parse" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;" vertex="1" parent="1">
+          <mxGeometry x="140" y="330" width="120" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="e2" value="Variable&#xa;Resolve" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;" vertex="1" parent="1">
+          <mxGeometry x="290" y="330" width="120" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="e3" value="HTTP&#xa;Execute" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;" vertex="1" parent="1">
+          <mxGeometry x="440" y="330" width="120" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="e4" value="Assert&#xa;(L1/L2/L3)" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;" vertex="1" parent="1">
+          <mxGeometry x="590" y="330" width="120" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="e5" value="Emit Result" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;" vertex="1" parent="1">
+          <mxGeometry x="740" y="330" width="120" height="36" as="geometry" />
+        </mxCell>
+        <mxCell id="ea1" style="edgeStyle=orthogonalEdgeStyle;" edge="1" parent="1" source="e1" target="e2"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="ea2" style="edgeStyle=orthogonalEdgeStyle;" edge="1" parent="1" source="e2" target="e3"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="ea3" style="edgeStyle=orthogonalEdgeStyle;" edge="1" parent="1" source="e3" target="e4"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="ea4" style="edgeStyle=orthogonalEdgeStyle;" edge="1" parent="1" source="e4" target="e5"><mxGeometry relative="1" as="geometry" /></mxCell>
+
+        <!-- Arrow execution to sandbox -->
+        <mxCell id="arrow3" style="edgeStyle=orthogonalEdgeStyle;rounded=1;" edge="1" parent="1" source="exec-bg" target="sandbox-bg">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Sandbox Layer -->
+        <mxCell id="sandbox-bg" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="100" y="420" width="900" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="sandbox-label" value="Sandbox Runtime" style="text;html=1;align=left;verticalAlign=middle;resizable=0;points=[];autosize=1;strokeColor=none;fillColor=none;fontSize=14;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="120" y="423" width="140" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="s1" value="Flow A:&#xa;Single Image" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="1">
+          <mxGeometry x="150" y="460" width="160" height="45" as="geometry" />
+        </mxCell>
+        <mxCell id="s2" value="Flow B:&#xa;Dual Image (old + new)" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="1">
+          <mxGeometry x="350" y="460" width="200" height="45" as="geometry" />
+        </mxCell>
+        <mxCell id="s3" value="PostgreSQL / Redis /&#xa;LocalStack / Mountebank" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="1">
+          <mxGeometry x="600" y="460" width="220" height="45" as="geometry" />
+        </mxCell>
+
+        <!-- Arrow sandbox to output -->
+        <mxCell id="arrow4" style="edgeStyle=orthogonalEdgeStyle;rounded=1;" edge="1" parent="1" source="sandbox-bg" target="output-bg">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- Output Layer -->
+        <mxCell id="output-bg" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;arcSize=8;" vertex="1" parent="1">
+          <mxGeometry x="100" y="560" width="900" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="output-label" value="Output Layer" style="text;html=1;align=left;verticalAlign=middle;resizable=0;points=[];autosize=1;strokeColor=none;fillColor=none;fontSize=14;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="120" y="563" width="110" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="o1" value="PR Comment" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="150" y="590" width="140" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="o2" value="Lark&#xa;Notification" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="330" y="590" width="140" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="o3" value="GitHub Check&#xa;(Pass/Fail)" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="510" y="590" width="140" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="o4" value="Artifacts&#xa;(S3 / CI)" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="690" y="590" width="140" height="40" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

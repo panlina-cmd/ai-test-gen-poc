@@ -1,0 +1,36 @@
+{
+  "id" : "ad73ebed-4b6a-4a80-bf8c-80666787790f",
+  "name" : "calculate_connecting_agentfare",
+  "request" : {
+    "url" : "/calculate/connecting/agentfare",
+    "method" : "POST",
+    "headers" : {
+      "Content-Type" : {
+        "equalTo" : "application/json"
+      },
+      "Accept" : {
+        "equalTo" : "*/*"
+      },
+      "X-Request-ID" : {
+        "equalTo" : "seed-recording-1779183517705536000"
+      }
+    },
+    "bodyPatterns" : [ {
+      "equalToJson" : "{\n    \"searchSpec\": {\n      \"currentTimeMillis\": 1716000000000,\n      \"userInterface\": \"DESKTOP_WEB\",\n      \"searchSpecSeatPublishedClass\": \"ECONOMY\",\n      \"searchSpecCurrency\": \"IDR\",\n      \"numberOfSeats\": { \"numAdults\": 1, \"numChildren\": 0, \"numInfants\": 0 },\n      \"ticketIntegratorType\": \"REGULAR\",\n      \"tripType\": \"ONEWAY\",\n      \"locale\": \"id_ID\"\n    },\n    \"processingSpec\": {\n      \"profileFunnelSpec\": {\n        \"groupType\": \"TRAVELOKA\",\n        \"productType\": \"STANDALONE\"\n      },\n      \"calculateLoyaltyPoint\": false,\n      \"completeInventoryFromOneProvider\": false,\n      \"sourceFunnel\": \"SEARCH\"\n    },\n    \"searchResultPerConnecting\": [],\n    \"conversionTableId\": -1\n  }",
+      "ignoreArrayOrder" : true,
+      "ignoreExtraElements" : true
+    } ]
+  },
+  "response" : {
+    "status" : 200,
+    "base64Body" : "Av////8AnAIA",
+    "headers" : {
+      "vary" : "accept-encoding",
+      "Date" : "Tue, 19 May 2026 09:38:38 GMT",
+      "Content-Type" : "application/bei-fory-0-14"
+    }
+  },
+  "uuid" : "ad73ebed-4b6a-4a80-bf8c-80666787790f",
+  "persistent" : true,
+  "insertionIndex" : 15
+}

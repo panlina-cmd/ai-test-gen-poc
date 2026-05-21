@@ -1,0 +1,473 @@
+[
+  {
+    "id": "seed-001",
+    "endpoint": "POST /calculate/connecting",
+    "request": {
+      "method": "POST",
+      "path": "/calculate/connecting",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\n    \"jsonrpc\": \"2.0\",\n    \"method\": \"calculateConnectingFare\",\n    \"id\": 123456,\n    \"source\": \"local\",\n    \"params\": [\n        {\n            \"searchSpec\": {\n                \"currentTimeMillis\": 1756355311000,\n                \"userInterface\": \"MOBILE_APPS_ANDROID\",\n                \"searchSpecSeatPublishedClass\": \"ECONOMY\",\n                \"searchSpecCurrency\": \"SGD\",\n                \"tripType\": \"ROUNDTRIP\",\n                \"numberOfSeats\": {\n                    \"numAdults\": 1,\n                    \"numChildren\": 0,\n                    \"numInfants\": 0\n                },\n                \"ticketIntegratorType\": \"REGULAR\",\n                \"locale\": \"en_ID\",\n                \"cookieId\": \"1659409388377484910\"\n            },\n            \"processingSpec\": {\n                \"profileFunnelSpec\": {\n                    \"groupType\": \"TRAVELOKA\",\n                    \"productType\": \"STANDALONE\",\n                    \"profileName\": \"DEFAULT\"\n                },\n                \"userprofile\": {\n                    \"CUSTOMER_LIFECYCLE\": \"CHAMPION\",\n                    \"CUSTOMER_SATISFACTION\": \"HIGH\"\n                },\n                \"calculateLoyaltyPoint\": true,\n                \"calculateMobileAppDeal\": false,\n                \"completeInventoryFromOneprovider\": true,\n                \"sourceFunnel\": \"SEARCH\"\n            },\n            \"searchResultPerConnecting\": [\n                {\n                    \"fulfillmentId\": \"\",\n                    \"providerId\": \"SQicingTest_GA_c\",\n                    \"highestSeatPublishedClass\": \"ECONOMY\",\n                    \"ticketOptionsSpec\": {\n                        \"ticketOptionsType\": \"NONE\",\n                        \"ticketOptionsName\": \"ECONOMY\"\n                    },\n                    \"routes\": [\n                        {\n                            \"segments\": [\n                                {\n                                    \"airlineId\": \"SQ\",\n                                    \"brandId\": \"SQ\",\n                                    \"flightCode\": \"SQ-12\",\n                                    \"sourceAirport\": \"SIN\",\n                                    \"destinationAirport\": \"LAX\",\n                                    \"subclass\": \"Y\",\n                                    \"farebasis\": \"TYO3X76\",\n                                    \"departDate\": {\n                                        \"month\": 12,\n                                        \"day\": 25,\n                                        \"year\": 2025\n                                    },\n                                    \"arrivalDate\": {\n                                        \"month\": 12,\n                                        \"day\": 25,\n                                        \"year\": 2025\n                                    },\n                                    \"departTime\": {\n                                        \"hour\": 13,\n                                        \"minute\": 50\n                                    },\n                                    \"arrivalTime\": {\n                                        \"hour\": 15,\n                                        \"minute\": 0\n                                    }\n                                }\n                            ]\n                        },\n                        {\n                            \"segments\": [\n                                {\n                                    \"airlineId\": \"SQ\",\n                                    \"brandId\": \"SQ\",\n                                    \"flightCode\": \"SQ-37\",\n                                    \"sourceAirport\": \"LAX\",\n                                    \"destinationAirport\": \"SIN\",\n                                    \"subclass\": \"Y\",\n                                    \"farebasis\": \"TYO3X76\",\n                                    \"departDate\": {\n                                        \"month\":1,\n                                        \"day\": 1,\n                                        \"year\": 2026\n                                    },\n                                    \"arrivalDate\": {\n                                        \"month\":1,\n                                        \"day\": 1,\n                                        \"year\": 2026\n                                    },\n                                    \"departTime\": {\n                                        \"hour\": 13,\n                                        \"minute\": 50\n                                    },\n                                    \"arrivalTime\": {\n                                        \"hour\": 15,\n                                        \"minute\": 0\n                                    }\n                                }\n                            ]\n                        }\n                    ],\n                    \"providerFare\": {\n                        \"adultFareBreakdown\": {\n                            \"baseFare\": {\n                                \"currency\": \"SGD\",\n                                \"amount\": 90000\n                            },\n                            \"additionalFare\": {\n                                \"currency\": \"SGD\",\n                                \"amount\": 0\n                            },\n                            \"totalFare\": {\n                                \"currency\": \"SGD\",\n                                \"amount\": 90000\n                            }\n                        }\n                    }\n                }\n            ]\n        }\n    ]\n}"
+    },
+    "response": {
+      "status": 200,
+      "body": {
+        "jsonrpc": "2.0",
+        "id": 123456,
+        "result": [
+          {
+            "budgetId": "",
+            "summary": {
+              "priceDisplayAdult": {
+                "currency": "SGD",
+                "amount": 117000
+              },
+              "priceCutDisplayAdult": {
+                "currency": "SGD",
+                "amount": 117000
+              }
+            },
+            "connectingFare": {
+              "adultFareOnePax": {
+                "airlineTotalFare": {
+                  "currency": "SGD",
+                  "amount": 90000
+                },
+                "airlinePublishedFare": {
+                  "currency": "SGD",
+                  "amount": 90000
+                },
+                "airlineBaseFare": {
+                  "currency": "SGD",
+                  "amount": 90000
+                },
+                "agentTotalFare": {
+                  "currency": "SGD",
+                  "amount": 117000
+                },
+                "estimatedNtaFare": {
+                  "currency": "SGD",
+                  "amount": 90000
+                }
+              },
+              "childFareOnePax": {
+                "airlineTotalFare": {
+                  "currency": "SGD",
+                  "amount": 0
+                },
+                "airlinePublishedFare": {
+                  "currency": "SGD",
+                  "amount": 0
+                },
+                "airlineBaseFare": {
+                  "currency": "SGD",
+                  "amount": 0
+                },
+                "agentTotalFare": {
+                  "currency": "SGD",
+                  "amount": 0
+                },
+                "estimatedNtaFare": {
+                  "currency": "SGD",
+                  "amount": 0
+                }
+              },
+              "infantFareOnePax": {
+                "airlineTotalFare": {
+                  "currency": "SGD",
+                  "amount": 0
+                },
+                "airlinePublishedFare": {
+                  "currency": "SGD",
+                  "amount": 0
+                },
+                "airlineBaseFare": {
+                  "currency": "SGD",
+                  "amount": 0
+                },
+                "agentTotalFare": {
+                  "currency": "SGD",
+                  "amount": 0
+                },
+                "estimatedNtaFare": {
+                  "currency": "SGD",
+                  "amount": 0
+                }
+              },
+              "loyaltyPointInfo": {
+                "rate": 1.0,
+                "constant": 0
+              },
+              "obscuredDebugInfo": "2QbeI575X3mNMOK/EbPo1mvHyXIXP1mLDCZtAvxWAkRTPwfza5XtO0cfVMMFBQIX4TcA5bvYqPgiKsN/MWJA3nL2kee9SJmZNCuVM/YxY209EeWKPHm249AB6o2I7ODkuhFPEm1q5blAlozPuTCZ2ZAQrSiCMyFGbB59t4u9dXUr+txTeD8iBbv0lmc+Ri9TIZYwD9zUaQQHuGd82XSSledyDGNc5iw0E28lL4Ap6Q31VHrAAHlHp6RdtUEWdix1wtqPi3jF6mH0sV+eQsYHm7bIy919tE9ukEOnqSiUInYIKBn18rCEbyo8K93HqxP3OhDKgNxfgHsHEyw2AaLcx6+dk5I+Z+axZALz+YRGj+BcSCqKfFFQIsstSzpSU+o9c1VdsXCUOEQ1oiA9ZSfBKsebt4Z4JtrXdVRFhD3wn9YdLLzp79Ogn0fGKXIYz1ocISw6SHLnkximFCtlyU4WWGnxfZhwK5H3gKNqRCCYq5T1uZW00rEFfFh3Wd55rXFmcxaCnUHC6sh1VrruevG/euXwgTEfphfXs6TL915wyMUY68yt3Hf2HSMtosSPlfdQIAppnqedZAy3jm2vV4gZjQqE/M3stJ02zyqFVhJA0bipW6vCYCi0v0iNT/b4PJH3CH8kpQz4poAZh0P47EmNXQXSp8G/E182AZI2tFO772I8EymSATd8qH29bw+5GKGONbDLPhsr2RUuiUKZmjei/4Y0bLh276Imlk3lxt3Igw8jMgupmgnmMRAz7Zpsm0Fabk/g76Gi6XaF"
+            },
+            "priceId": [],
+            "calculationConversionTableId": 1775805484471,
+            "pricingInfo": {}
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": "seed-002",
+    "endpoint": "POST /calculate/connecting/agentfare",
+    "request": {
+      "method": "POST",
+      "path": "/calculate/connecting/agentfare",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"searchSpec\": {\"currentTimeMillis\": 1710471600000, \"userInterface\": \"MOBILE_APPS_ANDROID\", \"searchSpecSeatPublishedClass\": \"ECONOMY\", \"searchSpecCurrency\": \"EGP\", \"numberOfSeats\": {\"numAdults\": 3, \"numChildren\": 0, \"numInfants\": 0}, \"ticketIntegratorType\": \"REGULAR\", \"locale\": \"en_ID\", \"cookieId\": \"1659409388377484910\"}, \"agentFareCalculationMode\": \"INVENTORY_CALCULATION\", \"processingSpec\": {\"profileFunnelSpec\": {\"groupType\": \"CORPORATE\", \"productType\": \"BUNDLE\", \"profileName\": \"PERTAMINA\"}, \"userProfile\": {\"CUSTOMER_LIFECYCLE\": \"CHAMPION\", \"CUSTOMER_SATISFACTION\": \"HIGH\"}, \"calculateLoyaltyPoint\": false, \"completeInventoryFromOneProvider\": true, \"sourceFunnel\": \"SEARCH\"}, \"searchResultPerConnecting\": [{\"providerId\": \"EK_c\", \"highestSeatPublishedClass\": \"ECONOMY\", \"ticketOptionsSpec\": {\"ticketOptionsType\": \"NONE\", \"ticketOptionsName\": \"ECONOMY\"}, \"routes\": [{\"segments\": [{\"airlineId\": \"EK\", \"brandId\": \"EK\", \"flightCode\": \"EK-888\", \"sourceAirport\": \"CGK\", \"destinationAirport\": \"CDG\", \"subclass\": \"Z\", \"farebasis\": \"TYO3X76\", \"departDate\": {\"month\": 3, \"day\": 18, \"year\": 2024}, \"arrivalDate\": {\"month\": 3, \"day\": 19, \"year\": 2024}, \"departTime\": {\"hour\": 23, \"minute\": 0}, \"arrivalTime\": {\"hour\": 3, \"minute\": 40}}]}], \"fare\": {\"adult\": {\"airlineFareBreakdown\": {\"baseFare\": {\"currency\": \"EGP\", \"amount\": 1000000}, \"additionalFare\": {\"currency\": \"EGP\", \"amount\": 0}, \"totalFare\": {\"currency\": \"EGP\", \"amount\": 1000000}}, \"costRevenueBreakdown\": {\"commission\": {\"currency\": \"EGP\", \"amount\": 0}, \"basicIncentive\": {\"currency\": \"EGP\", \"amount\": 0}, \"issuanceFee\": {\"currency\": \"EGP\", \"amount\": 0}, \"achievedTieredIncentive\": [], \"projectedTieredIncentive\": []}}, \"child\": {\"airlineFareBreakdown\": {\"baseFare\": {\"currency\": \"EGP\", \"amount\": 0}, \"additionalFare\": {\"currency\": \"EGP\", \"amount\": 0}, \"totalFare\": {\"currency\": \"EGP\", \"amount\": 0}}, \"costRevenueBreakdown\": {\"commission\": {\"currency\": \"EGP\", \"amount\": 0}, \"basicIncentive\": {\"currency\": \"EGP\", \"amount\": 0}, \"issuanceFee\": {\"currency\": \"EGP\", \"amount\": 0}, \"achievedTieredIncentive\": [], \"projectedTieredIncentive\": []}}, \"infant\": {\"airlineFareBreakdown\": {\"baseFare\": {\"currency\": \"EGP\", \"amount\": 0}, \"additionalFare\": {\"currency\": \"EGP\", \"amount\": 0}, \"totalFare\": {\"currency\": \"EGP\", \"amount\": 0}}, \"costRevenueBreakdown\": {\"commission\": {\"currency\": \"EGP\", \"amount\": 0}, \"basicIncentive\": {\"currency\": \"EGP\", \"amount\": 0}, \"issuanceFee\": {\"currency\": \"EGP\", \"amount\": 0}, \"achievedTieredIncentive\": [], \"projectedTieredIncentive\": []}}, \"adultNextSubclass\": {\"airlineFareBreakdown\": {\"baseFare\": {\"currency\": \"EGP\", \"amount\": 1000000}, \"additionalFare\": {\"currency\": \"EGP\", \"amount\": 0}, \"totalFare\": {\"currency\": \"EGP\", \"amount\": 1000000}}, \"costRevenueBreakdown\": {\"commission\": {\"currency\": \"EGP\", \"amount\": 0}, \"basicIncentive\": {\"currency\": \"EGP\", \"amount\": 0}, \"issuanceFee\": {\"currency\": \"EGP\", \"amount\": 0}, \"achievedTieredIncentive\": [], \"projectedTieredIncentive\": []}}, \"adultHighestSubclass\": {\"airlineFareBreakdown\": {\"baseFare\": {\"currency\": \"EGP\", \"amount\": 1000000}, \"additionalFare\": {\"currency\": \"EGP\", \"amount\": 0}, \"totalFare\": {\"currency\": \"EGP\", \"amount\": 1000000}}, \"costRevenueBreakdown\": {\"commission\": {\"currency\": \"EGP\", \"amount\": 0}, \"basicIncentive\": {\"currency\": \"EGP\", \"amount\": 0}, \"issuanceFee\": {\"currency\": \"EGP\", \"amount\": 0}, \"achievedTieredIncentive\": [], \"projectedTieredIncentive\": []}}, \"childNextSubclass\": {\"airlineFareBreakdown\": {\"baseFare\": {\"currency\": \"EGP\", \"amount\": 0}, \"additionalFare\": {\"currency\": \"EGP\", \"amount\": 0}, \"totalFare\": {\"currency\": \"EGP\", \"amount\": 0}}, \"costRevenueBreakdown\": {\"commission\": {\"currency\": \"EGP\", \"amount\": 0}, \"basicIncentive\": {\"currency\": \"EGP\", \"amount\": 0}, \"issuanceFee\": {\"currency\": \"EGP\", \"amount\": 0}, \"achievedTieredIncentive\": [], \"projectedTieredIncentive\": []}}}}, {\"providerId\": \"EK_c\", \"highestSeatPublishedClass\": \"ECONOMY\", \"ticketOptionsSpec\": {\"ticketOptionsType\": \"NONE\", \"ticketOptionsName\": \"ECONOMY\"}, \"routes\": [{\"segments\": [{\"airlineId\": \"EK\", \"brandId\": \"EK\", \"flightCode\": \"EK-777\", \"sourceAirport\": \"CGK\", \"destinationAirport\": \"CDG\", \"subclass\": \"Z\", \"farebasis\": \"TYO3X76\", \"departDate\": {\"month\": 3, \"day\": 18, \"year\": 2024}, \"arrivalDate\": {\"month\": 3, \"day\": 19, \"year\": 2024}, \"departTime\": {\"hour\": 23, \"minute\": 0}, \"arrivalTime\": {\"hour\": 3, \"minute\": 40}}]}], \"fare\": {\"adult\": {\"airlineFareBreakdown\": {\"baseFare\": {\"currency\": \"EGP\", \"amount\": 500000}, \"additionalFare\": {\"currency\": \"EGP\", \"amount\": 0}, \"totalFare\": {\"currency\": \"EGP\", \"amount\": 500000}}, \"costRevenueBreakdown\": {\"commission\": {\"currency\": \"EGP\", \"amount\": 0}, \"basicIncentive\": {\"currency\": \"EGP\", \"amount\": 0}, \"issuanceFee\": {\"currency\": \"EGP\", \"amount\": 0}, \"achievedTieredIncentive\": [], \"projectedTieredIncentive\": []}}, \"child\": {\"airlineFareBreakdown\": {\"baseFare\": {\"currency\": \"EGP\", \"amount\": 0}, \"additionalFare\": {\"currency\": \"EGP\", \"amount\": 0}, \"totalFare\": {\"currency\": \"EGP\", \"amount\": 0}}, \"costRevenueBreakdown\": {\"commission\": {\"currency\": \"EGP\", \"amount\": 0}, \"basicIncentive\": {\"currency\": \"EGP\", \"amount\": 0}, \"issuanceFee\": {\"currency\": \"EGP\", \"amount\": 0}, \"achievedTieredIncentive\": [], \"projectedTieredIncentive\": []}}, \"infant\": {\"airlineFareBreakdown\": {\"baseFare\": {\"currency\": \"EGP\", \"amount\": 0}, \"additionalFare\": {\"currency\": \"EGP\", \"amount\": 0}, \"totalFare\": {\"currency\": \"EGP\", \"amount\": 0}}, \"costRevenueBreakdown\": {\"commission\": {\"currency\": \"EGP\", \"amount\": 0}, \"basicIncentive\": {\"currency\": \"EGP\", \"amount\": 0}, \"issuanceFee\": {\"currency\": \"EGP\", \"amount\": 0}, \"achievedTieredIncentive\": [], \"projectedTieredIncentive\": []}}, \"adultNextSubclass\": {\"airlineFareBreakdown\": {\"baseFare\": {\"currency\": \"EGP\", \"amount\": 500000}, \"additionalFare\": {\"currency\": \"EGP\", \"amount\": 0}, \"totalFare\": {\"currency\": \"EGP\", \"amount\": 500000}}, \"costRevenueBreakdown\": {\"commission\": {\"currency\": \"EGP\", \"amount\": 0}, \"basicIncentive\": {\"currency\": \"EGP\", \"amount\": 0}, \"issuanceFee\": {\"currency\": \"EGP\", \"amount\": 0}, \"achievedTieredIncentive\": [], \"projectedTieredIncentive\": []}}, \"adultHighestSubclass\": {\"airlineFareBreakdown\": {\"baseFare\": {\"currency\": \"EGP\", \"amount\": 500000}, \"additionalFare\": {\"currency\": \"EGP\", \"amount\": 0}, \"totalFare\": {\"currency\": \"EGP\", \"amount\": 500000}}, \"costRevenueBreakdown\": {\"commission\": {\"currency\": \"EGP\", \"amount\": 0}, \"basicIncentive\": {\"currency\": \"EGP\", \"amount\": 0}, \"issuanceFee\": {\"currency\": \"EGP\", \"amount\": 0}, \"achievedTieredIncentive\": [], \"projectedTieredIncentive\": []}}, \"childNextSubclass\": {\"airlineFareBreakdown\": {\"baseFare\": {\"currency\": \"EGP\", \"amount\": 0}, \"additionalFare\": {\"currency\": \"EGP\", \"amount\": 0}, \"totalFare\": {\"currency\": \"EGP\", \"amount\": 0}}, \"costRevenueBreakdown\": {\"commission\": {\"currency\": \"EGP\", \"amount\": 0}, \"basicIncentive\": {\"currency\": \"EGP\", \"amount\": 0}, \"issuanceFee\": {\"currency\": \"EGP\", \"amount\": 0}, \"achievedTieredIncentive\": [], \"projectedTieredIncentive\": []}}}}, {\"providerId\": \"EK_c\", \"highestSeatPublishedClass\": \"ECONOMY\", \"ticketOptionsSpec\": {\"ticketOptionsType\": \"NONE\", \"ticketOptionsName\": \"ECONOMY\"}, \"routes\": [{\"segments\": [{\"airlineId\": \"EK\", \"brandId\": \"EK\", \"flightCode\": \"EK-666\", \"sourceAirport\": \"CGK\", \"destinationAirport\": \"CDG\", \"subclass\": \"Z\", \"farebasis\": \"TYO3X76\", \"departDate\": {\"month\": 3, \"day\": 18, \"year\": 2024}, \"arrivalDate\": {\"month\": 3, \"day\": 19, \"year\": 2024}, \"departTime\": {\"hour\": 23, \"minute\": 0}, \"arrivalTime\": {\"hour\": 3, \"minute\": 40}}]}], \"fare\": {\"adult\": {\"airlineFareBreakdown\": {\"baseFare\": {\"currency\": \"EGP\", \"amount\": 750000}, \"additionalFare\": {\"currency\": \"EGP\", \"amount\": 0}, \"totalFare\": {\"currency\": \"EGP\", \"amount\": 750000}}, \"costRevenueBreakdown\": {\"commission\": {\"currency\": \"EGP\", \"amount\": 0}, \"basicIncentive\": {\"currency\": \"EGP\", \"amount\": 0}, \"issuanceFee\": {\"currency\": \"EGP\", \"amount\": 0}, \"achievedTieredIncentive\": [], \"projectedTieredIncentive\": []}}, \"child\": {\"airlineFareBreakdown\": {\"baseFare\": {\"currency\": \"EGP\", \"amount\": 0}, \"additionalFare\": {\"currency\": \"EGP\", \"amount\": 0}, \"totalFare\": {\"currency\": \"EGP\", \"amount\": 0}}, \"costRevenueBreakdown\": {\"commission\": {\"currency\": \"EGP\", \"amount\": 0}, \"basicIncentive\": {\"currency\": \"EGP\", \"amount\": 0}, \"issuanceFee\": {\"currency\": \"EGP\", \"amount\": 0}, \"achievedTieredIncentive\": [], \"projectedTieredIncentive\": []}}, \"infant\": {\"airlineFareBreakdown\": {\"baseFare\": {\"currency\": \"EGP\", \"amount\": 0}, \"additionalFare\": {\"currency\": \"EGP\", \"amount\": 0}, \"totalFare\": {\"currency\": \"EGP\", \"amount\": 0}}, \"costRevenueBreakdown\": {\"commission\": {\"currency\": \"EGP\", \"amount\": 0}, \"basicIncentive\": {\"currency\": \"EGP\", \"amount\": 0}, \"issuanceFee\": {\"currency\": \"EGP\", \"amount\": 0}, \"achievedTieredIncentive\": [], \"projectedTieredIncentive\": []}}, \"adultNextSubclass\": {\"airlineFareBreakdown\": {\"baseFare\": {\"currency\": \"EGP\", \"amount\": 750000}, \"additionalFare\": {\"currency\": \"EGP\", \"amount\": 0}, \"totalFare\": {\"currency\": \"EGP\", \"amount\": 750000}}, \"costRevenueBreakdown\": {\"commission\": {\"currency\": \"EGP\", \"amount\": 0}, \"basicIncentive\": {\"currency\": \"EGP\", \"amount\": 0}, \"issuanceFee\": {\"currency\": \"EGP\", \"amount\": 0}, \"achievedTieredIncentive\": [], \"projectedTieredIncentive\": []}}, \"adultHighestSubclass\": {\"airlineFareBreakdown\": {\"baseFare\": {\"currency\": \"EGP\", \"amount\": 750000}, \"additionalFare\": {\"currency\": \"EGP\", \"amount\": 0}, \"totalFare\": {\"currency\": \"EGP\", \"amount\": 750000}}, \"costRevenueBreakdown\": {\"commission\": {\"currency\": \"EGP\", \"amount\": 0}, \"basicIncentive\": {\"currency\": \"EGP\", \"amount\": 0}, \"issuanceFee\": {\"currency\": \"EGP\", \"amount\": 0}, \"achievedTieredIncentive\": [], \"projectedTieredIncentive\": []}}, \"childNextSubclass\": {\"airlineFareBreakdown\": {\"baseFare\": {\"currency\": \"EGP\", \"amount\": 0}, \"additionalFare\": {\"currency\": \"EGP\", \"amount\": 0}, \"totalFare\": {\"currency\": \"EGP\", \"amount\": 0}}, \"costRevenueBreakdown\": {\"commission\": {\"currency\": \"EGP\", \"amount\": 0}, \"basicIncentive\": {\"currency\": \"EGP\", \"amount\": 0}, \"issuanceFee\": {\"currency\": \"EGP\", \"amount\": 0}, \"achievedTieredIncentive\": [], \"projectedTieredIncentive\": []}}}}]}"
+    },
+    "response": {
+      "status": 200,
+      "body": [
+        {
+          "budgetId": "",
+          "summary": {
+            "priceDisplayAdult": {
+              "currency": "EGP",
+              "amount": 990000
+            },
+            "priceCutDisplayAdult": {
+              "currency": "EGP",
+              "amount": 1000000
+            }
+          },
+          "connectingFare": {
+            "adultFareOnePax": {
+              "airlinePublishedFare": {
+                "currency": "EGP",
+                "amount": 1000000
+              },
+              "agentTotalFare": {
+                "currency": "EGP",
+                "amount": 990000
+              }
+            },
+            "childFareOnePax": {
+              "airlinePublishedFare": {
+                "currency": "EGP",
+                "amount": 0
+              },
+              "agentTotalFare": {
+                "currency": "EGP",
+                "amount": 0
+              }
+            },
+            "infantFareOnePax": {
+              "airlinePublishedFare": {
+                "currency": "EGP",
+                "amount": 0
+              },
+              "agentTotalFare": {
+                "currency": "EGP",
+                "amount": 0
+              }
+            },
+            "loyaltyPointInfo": {
+              "rate": 0.0,
+              "constant": 0
+            },
+            "obscuredDebugInfo": "jCn3kHRZ18OhhneCUGQ1+sAprCWPURad9wX2RNZJC49vxydIONmFwrcMvpNZKtqHse9PROD2a155bAeBOz7Vxn4n87yEbruN96iiFtua0+XkSnLF6usv5jc7jgXRgpREKgndqhN4tlvClH0o3Nh4PkCLrSh/t81I0EZu2JUFiN3dk/AAfjUwFDQHkPEbKxMzg/PmYzSdkR5ewCvCjndcMrEWWH9rhEtWBFYG406pDu2L8HLoSF8dizyf01Zqf+XwBGutsW939u3hl8LorV4VZR8pNQ+fO2TkzBN0abn+12kdnNPYrfeE3pCdo+ub0HUiJYdnbt/iqAvwhB1iEtPAOtNelYceHbASZfQKmbd0daCrcuKH6H6Spv/5HPToGoDG+ci3Eu+OXi8NS2bJvY6InPWWy453dY17zvz5YVVQXxsOAfFPNhvElfWQ/VcIpwqbMd+nKGi2/V66/aGAe0nzaUYMJhTHlErkoVYwQKu6LctaqtsD6X0WDiDoadJvis+46axRQdG1HWjm0nK33bPtVfC7A+6HGc8+FUB3cx4TlEefvHLrvdgyG60XSm4WUwl3Tw5qyB+gvhtxboW4dlI4q408GOMVCK9yQ3VyGa7eoclLK6mv+xStU1tnZZAm+yuYW0f1ZsTS/7mbynP/ZlPwotnLv8/1f6uT71V7CWyQHNBh8SXSTrVnzkZlCThfZF4X7cjEFOBJDvafSozM25qszx8ateHLMGQL+kVp8ex6qwxjF7ZZtmT7Iq1z9tWF3lhQ0tk0ehhlPicLqW0rekSYuvmJsvhKwi4nYMPNRwUmBP+Ijfgl1kDdqf+c7/lu2I3XY8C/Wy5+9fnrR8BKFtwAYU9DiRrgatEHoDjMb3GAUZ6ZmayC9Wvr3spLKaJ65evr0PWXVxHK0GPl79xaORFN/RGS/KAMB/JBMQ=="
+          },
+          "priceId": [],
+          "connectingFarePerRoute": [
+            null
+          ],
+          "pricingInfo": {
+            "routes": [
+              {
+                "pricingLayer": [
+                  {
+                    "pricingLayerName": "AUTOPILOT",
+                    "pricingRuleName": "APITest2"
+                  }
+                ],
+                "competitorFare": {
+                  "competitorName": "tiketapp",
+                  "flightCode": [
+                    "EK-888"
+                  ],
+                  "fareAdult": 1100000,
+                  "fetchTime": 1779181800000,
+                  "inventoryRank": 0,
+                  "currencyId": "EGP",
+                  "platformName": "tiketapp",
+                  "scrapeRunId": ""
+                },
+                "routeAirportId": "CGK-CDG"
+              }
+            ]
+          },
+          "deficit": null
+        },
+        {
+          "budgetId": "vntest",
+          "summary": {
+            "priceDisplayAdult": {
+              "currency": "EGP",
+              "amount": 499990
+            },
+            "priceCutDisplayAdult": {
+              "currency": "EGP",
+              "amount": 500000
+            }
+          },
+          "connectingFare": {
+            "adultFareOnePax": {
+              "airlinePublishedFare": {
+                "currency": "EGP",
+                "amount": 500000
+              },
+              "agentTotalFare": {
+                "currency": "EGP",
+                "amount": 499990
+              }
+            },
+            "childFareOnePax": {
+              "airlinePublishedFare": {
+                "currency": "EGP",
+                "amount": 0
+              },
+              "agentTotalFare": {
+                "currency": "EGP",
+                "amount": 0
+              }
+            },
+            "infantFareOnePax": {
+              "airlinePublishedFare": {
+                "currency": "EGP",
+                "amount": 0
+              },
+              "agentTotalFare": {
+                "currency": "EGP",
+                "amount": 0
+              }
+            },
+            "loyaltyPointInfo": {
+              "rate": 0.0,
+              "constant": 0
+            },
+            "obscuredDebugInfo": "LN+m2CCW5l529Tqoc0DpZJ08PILCoHJofemWvXJfFWdarv/HMSZzc9qNxDYnxohG3vLcpixS9vD2xZwIIx+8jtgh1IjIN8VWddP07b/ELLMv6j+A01kcgsJ+BJphYMfZ1ooI5QYqIca1PkUwtYCpdrczSajKnpOvW7jC5/UaJjCj6a6WWskSW2zemPGZdrnjTgpovy2XvSoHfyKOOeaQnYT9BX1ioFFYDUHUfyyYzeLvKKZZ1luDaU/7TzCtv2HG8//PAR+sdx3wnZelmfUdx1mTwNytJQ1ljf44xsNMUaZTJmMjUrYgmpOJ18gsmexIF/UF7S0ZnK4LJ+l9WnfNtwCUEYDOVXs7jwKeXsdHEzZS+BQtd4Ua+dw/NZfYzQOpjdhhilmqxpDdfDzRzKTpLzV1AgBgQNu9OoBfdzNN0uKr8OdKnURKfw6qP71bcA+MyGVDSVmuZGsx/P5puNgI1iLClzcnBMvFYQ3q6eNC4PkB5oNHC/7DvTRxUqPHHq+SFLJKT5VE/or7yyzRMtJzgm1QF+D6TpNF+9LELBBXMLHN3ciCYKcudFLruVsobfWLdBPu9wR7NAM6i2S0sbUt"
+          },
+          "priceId": [],
+          "connectingFarePerRoute": [
+            null
+          ],
+          "pricingInfo": {
+            "routes": [
+              {
+                "pricingLayer": [
+                  {
+                    "pricingLayerName": "BASELINE_PRICING",
+                    "pricingRuleName": "apitest"
+                  }
+                ],
+                "competitorFare": null,
+                "routeAirportId": "CGK-CDG"
+              }
+            ]
+          },
+          "deficit": null
+        },
+        {
+          "budgetId": "vntest",
+          "summary": {
+            "priceDisplayAdult": {
+              "currency": "EGP",
+              "amount": 749990
+            },
+            "priceCutDisplayAdult": {
+              "currency": "EGP",
+              "amount": 750000
+            }
+          },
+          "connectingFare": {
+            "adultFareOnePax": {
+              "airlinePublishedFare": {
+                "currency": "EGP",
+                "amount": 750000
+              },
+              "agentTotalFare": {
+                "currency": "EGP",
+                "amount": 749990
+              }
+            },
+            "childFareOnePax": {
+              "airlinePublishedFare": {
+                "currency": "EGP",
+                "amount": 0
+              },
+              "agentTotalFare": {
+                "currency": "EGP",
+                "amount": 0
+              }
+            },
+            "infantFareOnePax": {
+              "airlinePublishedFare": {
+                "currency": "EGP",
+                "amount": 0
+              },
+              "agentTotalFare": {
+                "currency": "EGP",
+                "amount": 0
+              }
+            },
+            "loyaltyPointInfo": {
+              "rate": 0.0,
+              "constant": 0
+            },
+            "obscuredDebugInfo": "FIQbuluOFlBCoMJhnttzQvDJ5qbhVsYC9jWSfWTWQJILidBjYNUp5W7uPmjtL3SXEb17HztzhSwxFzHxocPGmOM6U6VLvhxFnwhVRsVpXgNLgPpixEQhNqXewZJUKBTPOxgKCfOr1aB/vTH/PdH9rdHEzjmTgYvrJ3yida1oW+n2AUWViQFYUHjXa5LAVSMZ4/8XI7hwJ2H3C2hkLpAxfCsFBnmrGBXocxW0CJWmNst8VtVdKcOVkwUqtf52F7o+S1FY+NT6HHp2bzfjJH9IiTJoPvQ9T1p3D/I6sWWWDMp1HCLb9e/DEIxjzgEzcY76S2FbVqAXFqptbUsAlfEnWJnUCjG5G9xPut2N84ynPSugVPurC2gINuyc+JLuRoscmzq5yWs2Ys+fyJkqk/Tel824LEFImHQRTjeRUHhhOaaayoYl2KWlBPwEZ6j+wQhl6qeSIXry6XG3IgPnbdwnvHSfJUczOeVXi1w1v6CTjdk6jDMSPTuPDtk3HPd7Bh9X+9zlQgkbmdZhyg0tn2QbOD+AVSrgmbHyOOvZ96d/ZAfipFng+fAkn9EphVX3QacFcBDa1cq4+iMy8uK+CchWGhg="
+          },
+          "priceId": [],
+          "connectingFarePerRoute": [
+            null
+          ],
+          "pricingInfo": {
+            "routes": [
+              {
+                "pricingLayer": [
+                  {
+                    "pricingLayerName": "BASELINE_PRICING",
+                    "pricingRuleName": "apitest"
+                  }
+                ],
+                "competitorFare": null,
+                "routeAirportId": "CGK-CDG"
+              }
+            ]
+          },
+          "deficit": null
+        }
+      ]
+    }
+  },
+  {
+    "id": "seed-003",
+    "endpoint": "POST /pricing/ncrules/calc",
+    "request": {
+      "method": "POST",
+      "path": "/pricing/ncrules/calc",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\"jsonrpc\": \"2.0\", \"method\": \"getNCRulesMarkup\", \"id\": 123456, \"source\": \"jmeter\", \"params\": [{\"currency\": \"IDR\", \"searchTime\": 1615792930905, \"firstFlightDate\": {\"month\": 4, \"day\": 15, \"year\": 2021}, \"sourceAirport\": \"CGK\", \"destinationAirport\": \"DPS\", \"funnelSource\": {\"productType\": \"STANDALONE\", \"profileGroup\": \"TRAVELOKA\"}, \"listSpecDetails\": [{\"agentFare\": {\"adultBaseFare\": {\"code\": \"IDR\", \"value\": 786687}, \"childBaseFare\": {\"code\": \"IDR\", \"value\": 0}, \"infantBaseFare\": {\"code\": \"IDR\", \"value\": 0}, \"adultTotalFare\": {\"code\": \"IDR\", \"value\": 786687}, \"childTotalFare\": {\"code\": \"IDR\", \"value\": 0}, \"infantTotalFare\": {\"code\": \"IDR\", \"value\": 0}}, \"airlineFare\": {\"adultBaseFare\": {\"code\": \"IDR\", \"value\": 568988}, \"childBaseFare\": {\"code\": \"IDR\", \"value\": 0}, \"infantBaseFare\": {\"code\": \"IDR\", \"value\": 0}, \"adultTotalFare\": {\"code\": \"IDR\", \"value\": 786687}, \"childTotalFare\": {\"code\": \"IDR\", \"value\": 0}, \"infantTotalFare\": {\"code\": \"IDR\", \"value\": 0}}}], \"seatPublishedClass\": \"ECONOMY\", \"userContext\": {\"profileId\": \"22032575\", \"cookieId\": \"1659486012939725713\", \"locale\": \"id_ID\", \"userInterface\": \"mobile\"}}]}"
+    },
+    "response": {
+      "status": 200,
+      "body": {
+        "jsonrpc": "2.0",
+        "id": 123456,
+        "result": [
+          {
+            "adultMarkup": {
+              "code": "IDR",
+              "value": 0
+            },
+            "childMarkup": {
+              "code": "IDR",
+              "value": 0
+            },
+            "infantMarkup": {
+              "code": "IDR",
+              "value": 0
+            },
+            "encryptedDebugInfo": "8E5/XG4/IosP11s5yEdbsW+MiSzfuKFtpfqWkMHQ64M0LQ0qHa9d8XiRmrNoL54ksfHaSfMyNP+4ff6jccn2ffGLZ/gEqXfl"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": "seed-004",
+    "endpoint": "POST /calculate/bundling",
+    "request": {
+      "method": "POST",
+      "path": "/calculate/bundling",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\n    \"id\": 7222348323,\n    \"jsonrpc\": \"2.0\",\n    \"method\": \"calculateBundlingPricingBulk\",\n    \"params\": [\n        {\n            \"profileGroup\": \"TRAVELOKA\",\n            \"profileType\": \"DEFAULT\",\n            \"productType\": \"STANDALONE\",\n            \"profileName\": \"DEFAULT\",\n            \"currency\": \"IDR\",\n            \"requestTimestamp\": 1681322400000,\n            \"expSpec\": {\n                \"cookieId\": \"1760584892916171229\",\n                \"profileId\": \"23205353\",\n                \"userInterface\": \"mobile-android\",\n                \"userProfiling\": {\n                    \"PRODUCT\": \"TESTING\"\n                },\n                \"locale\": \"en_ID\"\n            },\n            \"bundlingInventoryList\": [\n                {\n                    \"totalAgentFare\": {\n                        \"adultFare\": {\n                            \"code\": \"IDR\",\n                            \"value\": 100000\n                        },\n                        \"childFare\": {\n                            \"code\": \"IDR\",\n                            \"value\": 70000\n                        }\n                    },\n                    \"bundleIds\": [\n                        \"FL_cheaper_resched_refund\"\n                    ],\n                    \"bundlingJourneyInventory\": [\n                        {\n                            \"departureTimestamp\": 1681533900000,\n                            \"bundlingConnectingRoute\": [\n                                {\n                                    \"srcAirport\": \"CGK\",\n                                    \"dstAirport\": \"DPS\",\n                                    \"brandId\": [\n                                        [\n                                            \"QG\"\n                                        ]\n                                    ],\n                                    \"providerId\": \"JT_backup_c\",\n                                    \"subclass\": [\n                                        [\n                                            \"G\"\n                                        ]\n                                    ]\n                                }\n                            ]\n                        }\n                    ]\n                },\n                {\n                    \"totalAgentFare\": {\n                        \"adultFare\": {\n                            \"code\": \"IDR\",\n                            \"value\": 100000\n                        }\n                    },\n                    \"bundleIds\": [\n                        \"FL_cheaper_resched_refund\"\n                    ],\n                    \"bundlingJourneyInventory\": [\n                        {\n                            \"departureTimestamp\": 1681533900000,\n                            \"bundlingConnectingRoute\": [\n                                {\n                                    \"srcAirport\": \"CGK\",\n                                    \"dstAirport\": \"DPS\",\n                                    \"brandId\": [\n                                        [\n                                            \"IU\"\n                                        ]\n                                    ],\n                                    \"providerId\": \"JT_backup_c\",\n                                    \"subclass\": [\n                                        [\n                                            \"G\"\n                                        ]\n                                    ]\n                                }\n                            ]\n                        }\n                    ]\n                }\n            ]\n        }\n    ]\n}"
+    },
+    "response": {
+      "status": 200,
+      "body": {
+        "jsonrpc": "2.0",
+        "id": 7222348323,
+        "result": [
+          {
+            "FL_cheaper_resched_refund": {
+              "bundlingMarkUpDown": {
+                "adult": {
+                  "code": "IDR",
+                  "value": 0
+                },
+                "child": {
+                  "code": "IDR",
+                  "value": 0
+                },
+                "infant": null
+              },
+              "encryptedDebugInfo": ""
+            }
+          },
+          {
+            "FL_cheaper_resched_refund": {
+              "bundlingMarkUpDown": {
+                "adult": {
+                  "code": "IDR",
+                  "value": 0
+                },
+                "child": null,
+                "infant": null
+              },
+              "encryptedDebugInfo": ""
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": "seed-005",
+    "endpoint": "POST /calculate/ticket-option-basic-inventory",
+    "request": {
+      "method": "POST",
+      "path": "/calculate/ticket-option-basic-inventory",
+      "headers": {
+        "Content-Type": "application/json"
+      },
+      "body": "{\n  \"jsonrpc\": \"2.0\",\n  \"method\": \"calculateTicketOptionBasicInventoryPricing\",\n  \"id\": 123456,\n  \"source\": \"local\",\n  \"params\": [\n    {\n        \"profileGroup\": \"TRAVELOKA\",\n        \"productType\": \"STANDALONE\",\n        \"profileName\": \"DEFAULT\",\n        \"currency\": \"IDR\",\n        \"requestTimestamp\": 1763440544000,\n        \"expSpec\": {\n            \"cookieId\": \"cookieId\",\n            \"profileId\": \"profileId\",\n            \"userInterface\": \"desktop\",\n            \"userProfiling\": {},\n            \"locale\": \"en_ID\",\n            \"seatPublishedClass\": \"ECONOMY\"\n        },\n        \"inventoryList\": [\n            {\n                \"routeSpecList\": [\n                    {\n                        \"srcAirport\": \"CGK\", \n                        \"dstAirport\": \"DPS\", \n                        \"brandId\": [\"JT\"],\n                        \"providerId\": \"JT_trinusa\"\n                        \n                    }\n                ],\n                \"departureTimestamp\": 1763440936000,\n                \"totalAgentFare\": {\n                    \"adult\": {\n                        \"code\": \"IDR\",\n                        \"value\": 10000\n                    },\n                    \"child\": {\n                        \"code\": \"IDR\",\n                        \"value\": 10000\n                    },\n                    \"infant\": {\n                        \"code\": \"IDR\",\n                        \"value\": 10000\n                    }\n                },\n                \"bundleIds\": [\n                    \"test_refund_plan\"\n                ]\n            }\n        ]\n    }\n  ]\n}"
+    },
+    "response": {
+      "status": 200,
+      "body": {
+        "jsonrpc": "2.0",
+        "id": 123456,
+        "result": {
+          "inventoryResults": [
+            {
+              "markUpDown": {
+                "adult": {
+                  "code": "IDR",
+                  "value": 5500.0
+                },
+                "child": {
+                  "code": "IDR",
+                  "value": 5500.0
+                },
+                "infant": {
+                  "code": "IDR",
+                  "value": 5500.0
+                }
+              },
+              "ticketOptionBasicInventoryObscuredDebugInfo": "IaO/pWYdVDVdsT15MfVVQk4kOVE56xmFSNbSmVZoX3VrSzKY6N5gHXE6RNa8C6Op62dwfTy6ItlKr9v0moFq8Jmkjc4nrBk9VE81IRm5Kvy2fFUtFbrcZ7c3KaCva/NJkFZGPwTucTYUqgULI8ZS29YnDWerCCMmjg=="
+            }
+          ]
+        }
+      }
+    }
+  }
+]

@@ -1,9 +1,18 @@
 """Flow A Orchestrator — End-to-end AI test generation within a PR.
 
+Uses the existing LangGraph 6-agent pipeline (planner → context → generator
+→ reviewer → executor → quality_gate) with self-review loops for high-quality
+spec generation. Enriches input with:
+  - PRD content fetched from Lark wiki URL in PR body
+  - Wiremock seed traffic (real recorded request/response pairs)
+  - Architecture knowledge (knowledge/ module)
+  - PR diff (summarized per-module for large PRs)
+  - Domain invariants from domain-context.yaml
+
 Three entry points:
-  generate_spec(pr_number) → analyze PR, generate YAML spec, commit + comment
+  generate_spec(pr_number) → run pipeline, commit YAML spec, post PR comment
   approve_spec(pr_number)  → read spec from PR, convert to .feature, commit
-  refine_spec(pr_number, feedback) → regenerate spec with feedback, re-commit
+  refine_spec(pr_number, feedback) → re-run pipeline with feedback, re-commit
 """
 from __future__ import annotations
 
@@ -15,7 +24,7 @@ from typing import Any, Optional
 
 import yaml
 
-from .. import github_client, lark_im, pr_analyzer, spec_generator
+from .. import github_client, lark_im, lark_docs, pr_analyzer
 from .spec_to_karate import convert_spec_to_karate
 
 log = logging.getLogger(__name__)
@@ -31,73 +40,89 @@ def generate_spec(
     project_root: Optional[Path] = None,
     lark_chat_id: Optional[str] = None,
 ) -> dict[str, Any]:
-    """Analyze a PR and generate a YAML test spec.
+    """Analyze a PR and generate a YAML test spec via the multi-agent pipeline.
 
-    1. Analyze PR diff + linked PRD
-    2. Gather seeds from wiremock/domain context
-    3. Call LLM to generate YAML spec
-    4. Commit spec file to the PR branch
-    5. Post PR comment with spec summary
-    6. Send Lark notification (optional)
+    Flow:
+    1. Fetch PR metadata + diff
+    2. Fetch PRD content from Lark wiki link in PR body
+    3. Load wiremock seed traffic relevant to affected endpoints
+    4. Build rich input text (PRD + diff summary + seeds + domain context)
+    5. Run LangGraph pipeline (6 agents with self-review loop)
+    6. Commit spec.yaml to PR branch
+    7. Post PR comment with spec summary + pipeline metrics
+    8. Send Lark notification (optional)
 
-    Returns: {"spec_path": str, "pr_comment_id": int, "spec": dict}
+    Returns: {"spec_path": str, "pr_comment_id": int, "spec": dict, "pipeline_state": dict}
     """
     gh = github_client.get_client()
     project_root = project_root or Path(__file__).resolve().parents[3]
 
-    # 1. Analyze PR
-    analysis = pr_analyzer.analyze_pr(
-        pr_number=pr_number,
-        domain_context=domain_context,
-        project_root=project_root,
-    )
-    pr_info = analysis["pr"]
+    # 1. Get PR info
+    pr_info = gh.get_pr(pr_number=pr_number)
     branch = pr_info.get("branch", "")
+    pr_body = pr_info.get("body", "") or ""
+    pr_title = pr_info.get("title", "")
+
+    # 2. Fetch PR diff (summarize per-module for large PRs)
     pr_diff = gh.get_pr_diff(pr_number=pr_number)
+    diff_summary = _summarize_diff_by_module(pr_diff, pr_info.get("files", []))
 
-    # 2. Gather seeds
-    seeds = _gather_seeds(analysis, domain_context)
+    # 3. Fetch PRD from Lark wiki URL in PR body
+    prd_content = _fetch_prd_content(pr_body)
 
-    # 3. Generate spec
-    prd_text = ""
-    if analysis.get("acs"):
-        prd_text = "\n".join(
-            f"- {ac.get('title', ac.get('id', ''))}: {ac.get('description', '')}"
-            for ac in analysis["acs"]
-        )
-    elif analysis.get("extraction") and analysis["extraction"].get("prd_raw_text"):
-        prd_text = analysis["extraction"]["prd_raw_text"]
+    # 4. Load relevant wiremock seed traffic
+    seeds_text = _load_seed_traffic(pr_diff, domain_context, project_root)
 
-    spec_result = spec_generator.generate_feature_spec(
-        prd_text=prd_text or f"PR #{pr_number}: {pr_info.get('title', '')}",
-        seeds=seeds,
-        pr_diff=pr_diff,
+    # 5. Build rich input for the pipeline
+    pipeline_input = _build_pipeline_input(
+        pr_number=pr_number,
+        pr_title=pr_title,
+        pr_body=pr_body,
+        prd_content=prd_content,
+        diff_summary=diff_summary,
+        seeds_text=seeds_text,
         domain_context=domain_context,
-        prd_url=analysis.get("prd_url") or "",
     )
 
-    spec = spec_result["spec"]
-    yaml_str = spec_result["yaml_str"]
+    # 6. Run LangGraph pipeline (with real-time Lark progress if configured)
+    notify_chat_id = lark_chat_id or domain_context.get("lark_notification", {}).get("chat_id", "")
+    pipeline_state = _run_langgraph_pipeline(
+        input_text=pipeline_input,
+        trigger_type="pr",
+        lark_chat_id=notify_chat_id,
+    )
 
-    # 4. Commit spec to PR branch
+    # 7. Parse YAML spec from pipeline output
+    spec_yaml = pipeline_state.get("spec_yaml", "")
+    spec = _parse_spec_yaml(spec_yaml)
+
+    # 8. Commit spec to PR branch
     spec_path = f"{SPEC_FILE_DIR}/pr-{pr_number}/spec.yaml"
     gh.push_files_to_branch(
         pr_number=pr_number,
-        files=[{"path": spec_path, "content": yaml_str}],
+        files=[{"path": spec_path, "content": spec_yaml}],
         message=f"[AI Test Gen] Add test spec for PR #{pr_number}",
     )
 
-    # 5. Post PR comment
-    comment_body = _format_spec_comment(spec, pr_number, spec_path)
+    # 9. Post PR comment with pipeline metrics
+    comment_body = _format_spec_comment(
+        spec, pr_number, spec_path, pipeline_state=pipeline_state,
+    )
     comment_result = gh.add_pr_comment(pr_number=pr_number, body=comment_body)
 
-    # 6. Lark notification (optional)
-    if lark_chat_id:
+    # 10. Lark notification (optional — auto-detect from domain_context if not passed)
+    notify_chat_id = lark_chat_id or domain_context.get("lark_notification", {}).get("chat_id", "")
+    if notify_chat_id:
+        # Get PR author for @mention
+        pr_author = pr_info.get("user", {}).get("login", "") if isinstance(pr_info.get("user"), dict) else ""
         _send_lark_notification(
-            chat_id=lark_chat_id,
+            chat_id=notify_chat_id,
             pr_number=pr_number,
             pr_url=pr_info.get("pr_url", ""),
             spec=spec,
+            pipeline_state=pipeline_state,
+            pr_author=pr_author,
+            domain_context=domain_context,
         )
 
     return {
@@ -105,6 +130,7 @@ def generate_spec(
         "pr_comment_id": comment_result.get("comment_id"),
         "spec": spec,
         "branch": branch,
+        "pipeline_state": pipeline_state,
     }
 
 
@@ -170,14 +196,14 @@ def refine_spec(
     domain_context: dict[str, Any],
     project_root: Optional[Path] = None,
 ) -> dict[str, Any]:
-    """Regenerate spec incorporating developer feedback.
+    """Regenerate spec incorporating developer feedback via the pipeline.
 
-    1. Fetch current spec from PR branch
-    2. Re-call LLM with original context + feedback
+    1. Fetch current spec + PR context
+    2. Re-run LangGraph pipeline with current spec + feedback as input
     3. Commit updated spec
     4. Post updated PR comment
 
-    Returns: {"spec_path": str, "spec": dict}
+    Returns: {"spec_path": str, "spec": dict, "pipeline_state": dict}
     """
     gh = github_client.get_client()
     project_root = project_root or Path(__file__).resolve().parents[3]
@@ -185,93 +211,398 @@ def refine_spec(
     spec_path = f"{SPEC_FILE_DIR}/pr-{pr_number}/spec.yaml"
     pr_info = gh.get_pr(pr_number=pr_number)
     branch = pr_info.get("branch", "")
+    pr_body = pr_info.get("body", "") or ""
 
     # 1. Read current spec
     current_spec_content = gh.get_file_content(branch=branch, path=spec_path)
 
-    # 2. Re-analyze PR for context
-    analysis = pr_analyzer.analyze_pr(
-        pr_number=pr_number,
-        domain_context=domain_context,
-        project_root=project_root,
-    )
+    # 2. Build refined input incorporating feedback + original context
     pr_diff = gh.get_pr_diff(pr_number=pr_number)
-    seeds = _gather_seeds(analysis, domain_context)
+    diff_summary = _summarize_diff_by_module(pr_diff, pr_info.get("files", []))
+    prd_content = _fetch_prd_content(pr_body)
+    seeds_text = _load_seed_traffic(pr_diff, domain_context, project_root)
 
-    # Build refinement prompt
-    prd_text = (
-        f"Previous spec (needs refinement):\n```yaml\n{current_spec_content}\n```\n\n"
-        f"Developer feedback:\n{feedback}\n\n"
-        f"Please regenerate the YAML spec addressing the feedback above."
+    refine_input = (
+        f"## Refinement Request\n\n"
+        f"The previous spec below needs to be improved based on developer feedback.\n\n"
+        f"### Developer Feedback\n{feedback}\n\n"
+        f"### Previous Spec\n```yaml\n{current_spec_content}\n```\n\n"
+        f"### PR Context\n"
+        f"PR #{pr_number}: {pr_info.get('title', '')}\n\n"
+    )
+    if prd_content:
+        refine_input += f"### PRD\n{prd_content[:10000]}\n\n"
+    if diff_summary:
+        refine_input += f"### Code Changes\n{diff_summary}\n\n"
+    if seeds_text:
+        refine_input += f"### Seed Traffic\n{seeds_text}\n\n"
+
+    # 3. Run LangGraph pipeline
+    pipeline_state = _run_langgraph_pipeline(
+        input_text=refine_input,
+        trigger_type="pr",
     )
 
-    spec_result = spec_generator.generate_feature_spec(
-        prd_text=prd_text,
-        seeds=seeds,
-        pr_diff=pr_diff,
-        domain_context=domain_context,
-    )
-    new_spec = spec_result["spec"]
-    new_yaml = spec_result["yaml_str"]
+    new_yaml = pipeline_state.get("spec_yaml", "")
+    new_spec = _parse_spec_yaml(new_yaml)
 
-    # 3. Commit updated spec
+    # 4. Commit updated spec
     gh.push_files_to_branch(
         pr_number=pr_number,
         files=[{"path": spec_path, "content": new_yaml}],
         message=f"[AI Test Gen] Refine spec based on feedback (PR #{pr_number})",
     )
 
-    # 4. Post comment
-    comment_body = _format_spec_comment(new_spec, pr_number, spec_path, refined=True)
+    # 5. Post comment
+    comment_body = _format_spec_comment(
+        new_spec, pr_number, spec_path, refined=True, pipeline_state=pipeline_state,
+    )
     gh.add_pr_comment(pr_number=pr_number, body=comment_body)
 
-    return {"spec_path": spec_path, "spec": new_spec}
+    return {"spec_path": spec_path, "spec": new_spec, "pipeline_state": pipeline_state}
 
 
-# ─────────────────────── helpers ───────────────────────
+# ─────────────────────── pipeline runner ───────────────────────
 
 
-def _gather_seeds(analysis: dict[str, Any], domain_context: dict[str, Any]) -> list[dict]:
-    """Collect seed samples from analysis + domain context."""
-    samples = []
+def _run_langgraph_pipeline(
+    *,
+    input_text: str,
+    trigger_type: str,
+    lark_chat_id: str = "",
+) -> dict[str, Any]:
+    """Run the LangGraph 6-agent pipeline with real-time Lark progress updates.
 
-    for api_path, api_samples in (analysis.get("payload_samples") or {}).items():
-        for sample in api_samples:
-            samples.append({
-                "url": api_path,
-                "method": sample.get("method", "POST"),
-                "request": json.dumps(sample.get("request_body")) if sample.get("request_body") else None,
-                "response": json.dumps(sample.get("response_body")) if sample.get("response_body") else None,
-                "response_status": sample.get("status_code", 200),
-                "source": f"analysis:{api_path}",
-            })
+    If lark_chat_id is provided, streams each node's completion to Lark.
+    Falls back to direct spec_generator call if langgraph is not installed.
+    """
+    try:
+        from ..agents.pipeline import build_pipeline, PipelineState
+    except ImportError as exc:
+        log.warning("LangGraph not available (%s), falling back to direct generation", exc)
+        return _fallback_direct_generation(input_text)
 
-    if not samples:
-        # Fallback: load from wiremock fixtures
-        wiremock_dir = Path(__file__).resolve().parents[3] / "wiremock-poc"
-        if wiremock_dir.exists():
-            for f in sorted(wiremock_dir.glob("*.json"))[:5]:
+    try:
+        graph = build_pipeline()
+        app = graph.compile()
+
+        initial_state: PipelineState = {
+            "trigger_type": trigger_type,
+            "input_text": input_text,
+            "review_round": 0,
+            "quality_gate_round": 0,
+            "progress": [],
+        }
+
+        # Set up Lark progress streaming if chat_id available
+        im_client = None
+        if lark_chat_id:
+            try:
+                im_client = lark_im.LarkIMClient()
+                im_client.send_text(
+                    lark_chat_id,
+                    "🚀 **AI Test Gen Pipeline Started**\n"
+                    f"Trigger: `{trigger_type}`\n"
+                    f"Input: {input_text[:150]}...",
+                    receive_id_type="chat_id",
+                )
+            except Exception as exc:
+                log.warning("Lark initial notification failed: %s", exc)
+                im_client = None
+
+        # Stream execution — send progress for each node
+        final_state: dict[str, Any] = dict(initial_state)
+        for event in app.stream(initial_state):
+            node_name = list(event.keys())[0]
+            node_output = event[node_name]
+            final_state.update(node_output)
+
+            # Send latest progress message to Lark
+            progress = node_output.get("progress", [])
+            if progress and im_client and lark_chat_id:
+                latest_msg = progress[-1]
                 try:
-                    data = json.loads(f.read_text())
-                    if isinstance(data, dict) and "request" in data:
-                        samples.append({
-                            "url": data.get("request", {}).get("url", ""),
-                            "method": data.get("request", {}).get("method", "POST"),
-                            "request": json.dumps(data.get("request", {}).get("body")),
-                            "response": json.dumps(data.get("response", {}).get("body")),
-                            "response_status": data.get("response", {}).get("status", 200),
-                            "source": f"wiremock://{f.stem}",
-                        })
-                except (json.JSONDecodeError, OSError):
-                    continue
+                    im_client.send_text(
+                        lark_chat_id,
+                        latest_msg,
+                        receive_id_type="chat_id",
+                    )
+                except Exception as exc:
+                    log.debug("Lark progress send failed: %s", exc)
 
-    return spec_generator.normalize_seeds(samples)
+        log.info(
+            "Pipeline complete: quality=%s coverage=%s confidence=%s review_rounds=%s",
+            final_state.get("quality_verdict"),
+            final_state.get("coverage_score"),
+            final_state.get("confidence_score"),
+            final_state.get("review_round"),
+        )
+        return final_state
+
+    except Exception as exc:
+        log.error("LangGraph pipeline failed: %s, falling back to direct generation", exc)
+        return _fallback_direct_generation(input_text)
+
+
+def _fallback_direct_generation(input_text: str) -> dict[str, Any]:
+    """Fallback: use spec_generator directly if LangGraph is unavailable."""
+    from .. import spec_generator
+
+    spec_result = spec_generator.generate_feature_spec(
+        prd_text=input_text[:8000],
+        seeds=[],
+        pr_diff="",
+        domain_context={},
+    )
+    return {
+        "spec_yaml": spec_result.get("yaml_str", ""),
+        "quality_verdict": "FALLBACK",
+        "coverage_score": 0,
+        "confidence_score": 0,
+        "review_round": 0,
+        "progress": ["⚠️ Used fallback (direct generation) — LangGraph unavailable"],
+    }
+
+
+# ─────────────────────── context enrichment ───────────────────────
+
+
+def _fetch_prd_content(pr_body: str) -> str:
+    """Extract Lark wiki URL from PR body and fetch the PRD document content."""
+    import re
+    lark_url_re = re.compile(
+        r"https?://[\w\-.]*larksuite\.com/(?:wiki|docx|doc)/[\w\-]+"
+    )
+    match = lark_url_re.search(pr_body)
+    if not match:
+        return ""
+
+    url = match.group(0)
+    try:
+        doc = lark_docs.fetch_lark_doc(url)
+        raw_text = doc.get("raw_text", "")
+        title = doc.get("title", "")
+        log.info("Fetched PRD '%s' from %s (%d chars)", title, url, len(raw_text))
+        # Truncate very large PRDs but keep more than before
+        if len(raw_text) > 15000:
+            return f"[PRD: {title}]\n{raw_text[:15000]}\n\n...(truncated, {len(raw_text)} total chars)"
+        return f"[PRD: {title}]\n{raw_text}"
+    except Exception as exc:
+        log.warning("Failed to fetch PRD from %s: %s", url, exc)
+        return ""
+
+
+def _load_seed_traffic(
+    pr_diff: str, domain_context: dict[str, Any], project_root: Path,
+) -> str:
+    """Load wiremock seed recordings relevant to the endpoints affected by the PR.
+
+    Scans the diff for endpoint keywords and loads matching wiremock mappings.
+    """
+    # Detect which endpoints are mentioned in the diff
+    diff_lower = pr_diff[:50000].lower()
+    endpoint_keywords = {
+        "bundling": "calculate_bundling",
+        "connecting": "calculate_connecting",
+        "agentfare": "calculate_connecting_agentfare",
+        "ticket-option": "calculate_ticket-option",
+        "tobip": "calculate_ticket-option",
+        "ncrules": "pricing_ncrules",
+        "recalculate": "pricing_recalculate",
+        "safeguard": "calculate_connecting",  # safeguard affects all pricing layers
+        "loyalty": "calculate_connecting",
+    }
+
+    relevant_prefixes = set()
+    for keyword, prefix in endpoint_keywords.items():
+        if keyword in diff_lower:
+            relevant_prefixes.add(prefix)
+
+    # If nothing specific matched, load a sample of core endpoints
+    if not relevant_prefixes:
+        relevant_prefixes = {"calculate_connecting_agentfare", "calculate_bundling"}
+
+    # Load wiremock mappings
+    mappings_dir = project_root / "wiremock-poc" / "mappings"
+    if not mappings_dir.exists():
+        return ""
+
+    seeds_parts = []
+    loaded = 0
+    max_seeds = 5  # Keep manageable for LLM context
+
+    for mapping_file in sorted(mappings_dir.glob("*.json")):
+        if loaded >= max_seeds:
+            break
+        # Check if this mapping matches relevant prefixes
+        fname = mapping_file.stem
+        if not any(fname.startswith(prefix) for prefix in relevant_prefixes):
+            continue
+
+        try:
+            data = json.loads(mapping_file.read_text())
+            req = data.get("request", {})
+            resp = data.get("response", {})
+
+            url = req.get("url", "")
+            method = req.get("method", "POST")
+
+            # Extract request body from bodyPatterns
+            body_str = ""
+            body_patterns = req.get("bodyPatterns", [])
+            if body_patterns:
+                body_str = body_patterns[0].get("equalToJson", "")
+            elif req.get("body"):
+                body_str = req["body"]
+
+            resp_body = resp.get("body", "")
+            resp_status = resp.get("status", 200)
+
+            seed_text = f"### Seed: {fname}\n"
+            seed_text += f"- Endpoint: {method} {url}\n"
+            if body_str:
+                # Truncate large bodies but keep structure visible
+                body_preview = body_str[:2000] if len(body_str) > 2000 else body_str
+                seed_text += f"- Request:\n```json\n{body_preview}\n```\n"
+            if resp_body:
+                resp_preview = resp_body[:1000] if len(resp_body) > 1000 else resp_body
+                seed_text += f"- Response ({resp_status}):\n```json\n{resp_preview}\n```\n"
+
+            seeds_parts.append(seed_text)
+            loaded += 1
+        except (json.JSONDecodeError, OSError) as exc:
+            log.debug("Skipping seed %s: %s", mapping_file.name, exc)
+            continue
+
+    return "\n".join(seeds_parts) if seeds_parts else ""
+
+
+def _summarize_diff_by_module(pr_diff: str, files: list[dict]) -> str:
+    """Summarize a large diff by grouping changes per module.
+
+    For PRs touching many files, sending the full 146KB diff to the LLM is
+    wasteful (truncated to 3KB). Instead, summarize what changed per module.
+    """
+    if not files and not pr_diff:
+        return ""
+
+    # Group files by module (first directory component)
+    modules: dict[str, list[str]] = {}
+    for f in (files or []):
+        filename = f.get("filename", "")
+        parts = filename.split("/")
+        module = parts[0] if parts else "root"
+        modules.setdefault(module, []).append(filename)
+
+    # If diff is small enough, return it directly
+    if len(pr_diff) < 8000:
+        return pr_diff
+
+    # For large diffs, build a module-level summary + key hunks
+    lines = ["## Changed Modules Summary\n"]
+    for module, module_files in sorted(modules.items()):
+        lines.append(f"### {module} ({len(module_files)} files)")
+        for f in module_files[:10]:
+            lines.append(f"  - {f}")
+        if len(module_files) > 10:
+            lines.append(f"  - ... and {len(module_files) - 10} more files")
+        lines.append("")
+
+    # Include the first ~6000 chars of the diff for actual code context
+    lines.append("## Key Code Changes (truncated)\n")
+    lines.append(pr_diff[:6000])
+    if len(pr_diff) > 6000:
+        lines.append(f"\n... ({len(pr_diff)} total chars, truncated)")
+
+    return "\n".join(lines)
+
+
+def _build_pipeline_input(
+    *,
+    pr_number: int,
+    pr_title: str,
+    pr_body: str,
+    prd_content: str,
+    diff_summary: str,
+    seeds_text: str,
+    domain_context: dict[str, Any],
+) -> str:
+    """Build the enriched input text for the LangGraph pipeline.
+
+    This combines all context sources into a structured document that the
+    planner and context agents can work with.
+    """
+    parts = []
+
+    # PR metadata
+    parts.append(f"# PR #{pr_number}: {pr_title}\n")
+    if pr_body:
+        parts.append(f"## PR Description\n{pr_body[:3000]}\n")
+
+    # PRD content (the most important context)
+    if prd_content:
+        parts.append(f"## Product Requirements Document (PRD)\n{prd_content}\n")
+
+    # Code changes
+    if diff_summary:
+        parts.append(f"## Code Changes\n{diff_summary}\n")
+
+    # Seed traffic
+    if seeds_text:
+        parts.append(f"## Seed Traffic (recorded request/response pairs)\n{seeds_text}\n")
+
+    # Domain invariants
+    invariants = domain_context.get("invariants", [])
+    if invariants:
+        parts.append("## Domain Invariants\n")
+        for inv in invariants:
+            parts.append(f"- {inv}")
+        parts.append("")
+
+    # Negative test dimensions
+    neg_dims = domain_context.get("negative_test_dimensions", [])
+    if neg_dims:
+        parts.append("## Negative Test Dimensions\n")
+        for dim in neg_dims:
+            parts.append(f"- {dim}")
+        parts.append("")
+
+    # API paths
+    api_paths = domain_context.get("api_base_paths", [])
+    if api_paths:
+        parts.append(f"## API Base Paths: {', '.join(api_paths)}\n")
+
+    return "\n".join(parts)
+
+
+def _parse_spec_yaml(spec_yaml: str) -> dict[str, Any]:
+    """Safely parse YAML spec string into dict."""
+    if not spec_yaml:
+        return {"meta": {}, "scenarios": []}
+    try:
+        # Strip markdown fences if present
+        cleaned = spec_yaml.strip()
+        if cleaned.startswith("```"):
+            lines = cleaned.split("\n")
+            cleaned = "\n".join(lines[1:-1] if lines[-1].strip() == "```" else lines[1:])
+        return yaml.safe_load(cleaned) or {"meta": {}, "scenarios": []}
+    except yaml.YAMLError as exc:
+        log.warning("Failed to parse spec YAML: %s", exc)
+        return {"meta": {}, "scenarios": [], "_raw": spec_yaml}
+
+
+# ─────────────────────── PR comment formatting ───────────────────────
 
 
 def _format_spec_comment(
-    spec: dict[str, Any], pr_number: int, spec_path: str, *, refined: bool = False,
+    spec: dict[str, Any],
+    pr_number: int,
+    spec_path: str,
+    *,
+    refined: bool = False,
+    pipeline_state: Optional[dict[str, Any]] = None,
 ) -> str:
-    """Format the PR comment showing generated spec summary."""
+    """Format the PR comment showing generated spec summary + pipeline metrics."""
     scenarios = spec.get("scenarios", [])
     meta = spec.get("meta", {})
     req = meta.get("business_requirement", {})
@@ -282,19 +613,56 @@ def _format_spec_comment(
         SPEC_COMMENT_MARKER,
         f"### {title}",
         "",
-        f"**Requirement:** {req.get('requirement', 'N/A')}",
-        "",
-        f"**Scenarios ({len(scenarios)}):**",
     ]
 
+    # Pipeline metrics (if available)
+    if pipeline_state:
+        quality = pipeline_state.get("quality_verdict", "N/A")
+        coverage = pipeline_state.get("coverage_score", 0)
+        confidence = pipeline_state.get("confidence_score", 0)
+        review_round = pipeline_state.get("review_round", 0)
+        review_score = pipeline_state.get("review_score", 0)
+
+        quality_emoji = {"GO": "✅", "GO_WITH_WARNINGS": "⚠️", "NO_GO": "❌"}.get(quality, "❓")
+
+        lines.extend([
+            "| Metric | Value |",
+            "|--------|-------|",
+            f"| Quality Gate | {quality_emoji} **{quality}** |",
+            f"| Coverage | {coverage}% |",
+            f"| Confidence | {confidence}% |",
+            f"| Review Rounds | {review_round} (score: {review_score}) |",
+            f"| Scenarios | {len(scenarios)} |",
+            "",
+        ])
+
+    if req.get("requirement"):
+        lines.append(f"**Requirement:** {req['requirement']}")
+        lines.append("")
+
+    lines.append(f"**Scenarios ({len(scenarios)}):**")
     for s in scenarios:
+        intent = s.get("intent", "")
         intent_emoji = {
             "verify_requirement": "✅",
+            "happy_path": "✅",
             "regression": "🔁",
+            "regression_guard": "🔁",
             "boundary": "🔲",
+            "edge_case": "🔲",
             "error_handling": "❌",
-        }.get(s.get("intent", ""), "•")
-        lines.append(f"- {intent_emoji} {s['name']} (`{s.get('intent', '')}`)")
+        }.get(intent, "•")
+        name = s.get("name", "unnamed")
+        priority = s.get("priority", "")
+        priority_str = f" [{priority}]" if priority else ""
+        lines.append(f"- {intent_emoji} {name} (`{intent}`){priority_str}")
+
+    # Pipeline progress summary
+    if pipeline_state and pipeline_state.get("progress"):
+        lines.extend(["", "<details><summary>🔍 Pipeline Progress</summary>", ""])
+        for msg in pipeline_state["progress"]:
+            lines.append(msg)
+        lines.extend(["", "</details>"])
 
     lines.extend([
         "",
@@ -311,18 +679,75 @@ def _format_spec_comment(
 
 
 def _send_lark_notification(
-    *, chat_id: str, pr_number: int, pr_url: str, spec: dict[str, Any],
+    *,
+    chat_id: str,
+    pr_number: int,
+    pr_url: str,
+    spec: dict[str, Any],
+    pipeline_state: Optional[dict[str, Any]] = None,
+    pr_author: Optional[str] = None,
+    domain_context: Optional[dict[str, Any]] = None,
 ) -> None:
-    """Send a Lark card notification about generated spec."""
+    """Send Lark progress notification to the bot group, @mentioning the PR dev.
+
+    Sends a rich message with:
+    - Pipeline metrics (quality gate, coverage, confidence)
+    - Scenario list
+    - Action buttons (approve/refine)
+    - @mention of the PR author (if mapped in domain_context.lark_notification.user_map)
+    """
     scenarios = spec.get("scenarios", [])
+    quality = (pipeline_state or {}).get("quality_verdict", "N/A")
+    coverage = (pipeline_state or {}).get("coverage_score", 0)
+    confidence = (pipeline_state or {}).get("confidence_score", 0)
+    review_round = (pipeline_state or {}).get("review_round", 0)
+
+    # Build @mention prefix if we can map the GitHub user to Lark
+    mention_text = ""
+    if pr_author and domain_context:
+        lark_config = domain_context.get("lark_notification", {})
+        user_map = lark_config.get("user_map", {})
+        lark_open_id = user_map.get(pr_author, "")
+        if lark_open_id:
+            mention_text = f"<at user_id=\"{lark_open_id}\">@{pr_author}</at> "
+
     try:
         client = lark_im.LarkIMClient()
+
+        # Main notification message
+        quality_emoji = {"GO": "✅", "GO_WITH_WARNINGS": "⚠️", "NO_GO": "❌"}.get(quality, "❓")
         text = (
-            f"🤖 AI Test Spec Generated for PR #{pr_number}\n"
-            f"Scenarios: {len(scenarios)}\n"
-            f"Review & approve: {pr_url}\n"
-            f"Commands: /approve-spec or /refine-spec <feedback>"
+            f"{mention_text}"
+            f"🤖 AI Test Spec Generated for PR #{pr_number}\n\n"
+            f"{quality_emoji} Quality: {quality} | Coverage: {coverage}% | Confidence: {confidence}%\n"
+            f"📝 Scenarios: {len(scenarios)} (review rounds: {review_round})\n"
         )
+
+        # List scenarios briefly
+        if scenarios:
+            text += "\n"
+            for s in scenarios[:8]:
+                intent = s.get("intent", "")
+                name = s.get("name", "unnamed")
+                priority = s.get("priority", "")
+                text += f"  • [{priority}] {name} ({intent})\n"
+            if len(scenarios) > 8:
+                text += f"  • ... and {len(scenarios) - 8} more\n"
+
+        text += (
+            f"\n🔗 Review & approve: {pr_url}\n"
+            f"💬 Commands: `/approve-spec` or `/refine-spec <feedback>`"
+        )
+
         client.send_text(chat_id, text, receive_id_type="chat_id")
+
+        # If pipeline had progress messages, send them as a follow-up
+        progress = (pipeline_state or {}).get("progress", [])
+        if progress:
+            progress_text = "📊 Pipeline Progress:\n" + "\n".join(progress)
+            if len(progress_text) > 3000:
+                progress_text = progress_text[:3000] + "\n...(truncated)"
+            client.send_text(chat_id, progress_text, receive_id_type="chat_id")
+
     except Exception as exc:
         log.warning("Lark notification failed: %s", exc)

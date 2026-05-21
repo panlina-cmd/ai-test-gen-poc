@@ -1,0 +1,36 @@
+{
+  "id" : "b82145d8-2354-4469-8520-2ed232f32856",
+  "name" : "calculate_connecting",
+  "request" : {
+    "url" : "/calculate/connecting",
+    "method" : "POST",
+    "headers" : {
+      "Content-Type" : {
+        "equalTo" : "application/json"
+      },
+      "Accept" : {
+        "equalTo" : "*/*"
+      },
+      "X-Request-ID" : {
+        "equalTo" : "seed-recording-1779183518451676000"
+      }
+    },
+    "bodyPatterns" : [ {
+      "equalToJson" : "{\n    \"jsonrpc\": \"2.0\",\n    \"method\": \"calculateConnectingFare\",\n    \"id\": 1,\n    \"source\": \"regression-seed-recording\",\n    \"params\": [\n      {\n        \"searchSpec\": {\n          \"currentTimeMillis\": 1716000000000,\n          \"userInterface\": \"MOBILE_APPS_ANDROID\",\n          \"searchSpecSeatPublishedClass\": \"ECONOMY\",\n          \"searchSpecCurrency\": \"IDR\",\n          \"numberOfSeats\": { \"numAdults\": 1, \"numChildren\": 0, \"numInfants\": 0 },\n          \"ticketIntegratorType\": \"REGULAR\",\n          \"locale\": \"id_ID\",\n          \"cookieId\": \"seed-rec-001\"\n        },\n        \"processingSpec\": {\n          \"profileFunnelSpec\": {\n            \"groupType\": \"TRAVELOKA\",\n            \"productType\": \"STANDALONE\",\n            \"profileName\": \"DEFAULT\"\n          },\n          \"userProfile\": {},\n          \"calculateLoyaltyPoint\": false,\n          \"completeInventoryFromOneProvider\": true,\n          \"sourceFunnel\": \"SEARCH\"\n        },\n        \"searchResultPerConnecting\": [\n          {\n            \"providerId\": \"GA_c\",\n            \"highestSeatPublishedClass\": \"ECONOMY\",\n            \"routes\": [\n              {\n                \"segments\": [\n                  {\n                    \"airlineId\": \"GA\",\n                    \"brandId\": \"GA\",\n                    \"flightCode\": \"GA-234\",\n                    \"sourceAirport\": \"CGK\",\n                    \"destinationAirport\": \"DPS\",\n                    \"subclass\": \"V\",\n                    \"farebasis\": \"VOWID\",\n                    \"departDate\": { \"month\": 6, \"day\": 15, \"year\": 2026 },\n                    \"arrivalDate\": { \"month\": 6, \"day\": 15, \"year\": 2026 },\n                    \"departTime\": { \"hour\": 8, \"minute\": 0 },\n                    \"arrivalTime\": { \"hour\": 10, \"minute\": 30 }\n                  }\n                ]\n              }\n            ],\n            \"providerFare\": {\n              \"adultFareBreakdown\": {\n                \"baseFare\": { \"currency\": \"IDR\", \"amount\": 800000 },\n                \"additionalFare\": { \"currency\": \"IDR\", \"amount\": 50000 },\n                \"totalFare\": { \"currency\": \"IDR\", \"amount\": 850000 }\n              }\n            }\n          }\n        ]\n      }\n    ]\n  }",
+      "ignoreArrayOrder" : true,
+      "ignoreExtraElements" : true
+    } ]
+  },
+  "response" : {
+    "status" : 200,
+    "body" : "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":[{\"budgetId\":\"\",\"summary\":{\"priceDisplayAdult\":{\"currency\":\"IDR\",\"amount\":975232},\"priceCutDisplayAdult\":{\"currency\":\"IDR\",\"amount\":975232}},\"connectingFare\":{\"adultFareOnePax\":{\"airlineTotalFare\":{\"currency\":\"IDR\",\"amount\":860000},\"airlinePublishedFare\":{\"currency\":\"IDR\",\"amount\":860000},\"airlineBaseFare\":{\"currency\":\"IDR\",\"amount\":800000},\"agentTotalFare\":{\"currency\":\"IDR\",\"amount\":975232},\"estimatedNtaFare\":{\"currency\":\"IDR\",\"amount\":860000}},\"childFareOnePax\":{\"airlineTotalFare\":{\"currency\":\"IDR\",\"amount\":0},\"airlinePublishedFare\":{\"currency\":\"IDR\",\"amount\":0},\"airlineBaseFare\":{\"currency\":\"IDR\",\"amount\":0},\"agentTotalFare\":{\"currency\":\"IDR\",\"amount\":0},\"estimatedNtaFare\":{\"currency\":\"IDR\",\"amount\":0}},\"infantFareOnePax\":{\"airlineTotalFare\":{\"currency\":\"IDR\",\"amount\":0},\"airlinePublishedFare\":{\"currency\":\"IDR\",\"amount\":0},\"airlineBaseFare\":{\"currency\":\"IDR\",\"amount\":0},\"agentTotalFare\":{\"currency\":\"IDR\",\"amount\":0},\"estimatedNtaFare\":{\"currency\":\"IDR\",\"amount\":0}},\"loyaltyPointInfo\":{\"rate\":0.0,\"constant\":0},\"obscuredDebugInfo\":\"1EzqIMo7HtQgXSOVFe/FkB9lxxjsav8nrhnID3nSbNIxv6o+/3uLfia4Djp5jZMhkQnOw2g74onOdUmpk8dcsnaZh9PFhZKJm8ugzXiFmyMpxC0Y2+RcPej/WUgrJQfVwF3jXJw2Iqpa3Pq93vCmWiTt8ssOoFmwwNr0u37IbBWnyPmpdO0J3v9LruXppfxiMjTxTtZGg+RJSgr2CkVIOH9fGNkISIRUkohiUCa1iN3L0TnEwYNs2YYTvMqIiD2kFuxNb+aSxth2uT2Jyg7/V7e3+DS1uzJN3e4nAwBDbKryWyR74q7OhJyzAwH7UArxjUwshNHkaZrGdRkrgG1qK23Oq5gMn/hmTccwbRkLSZZZqRGbsj6ioylYHIwpd1EFoYeQRX/so5pNL0+uscTlI2Xua+QncCtsdabBQYO5Vz3CbgXjLfdAgxl3vWSw+Ilex3LMKACsXu5gQOcF51Op+PvUKAXXxE2iER6wWXRSOJa1yA17nz6/cmj+xfoyv1HVC6Pxh220+wvVRuKc8KU2BYMmLyhfpWEwya3aGbc2cFELd3jbdrl3OQucRETQXcmx1xqRKyrib3yl4x89jJd3cimfsw==\"},\"priceId\":[\"GA-price_1234567890abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0987654321zyxwvutsrqponmlkjihgfedcbaABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789zyxwvutsrqponmlkjihgfedcba9876543210abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0987654321zyxwvutsrqponmlkjihgfedcbaABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789zyxwvutsrqponmlkjihgfedcba9876543210abcdefghijklmnopqrstuvwxyz\"],\"calculationConversionTableId\":1775805484471,\"pricingInfo\":{}}]}",
+    "headers" : {
+      "vary" : "accept-encoding",
+      "Date" : "Tue, 19 May 2026 09:38:39 GMT",
+      "Content-Type" : "application/json;charset=utf-8"
+    }
+  },
+  "uuid" : "b82145d8-2354-4469-8520-2ed232f32856",
+  "persistent" : true,
+  "insertionIndex" : 13
+}

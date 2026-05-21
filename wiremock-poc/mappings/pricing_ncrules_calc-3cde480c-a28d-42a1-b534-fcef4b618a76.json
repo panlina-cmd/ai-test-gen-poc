@@ -1,0 +1,36 @@
+{
+  "id" : "3cde480c-a28d-42a1-b534-fcef4b618a76",
+  "name" : "pricing_ncrules_calc",
+  "request" : {
+    "url" : "/pricing/ncrules/calc",
+    "method" : "POST",
+    "headers" : {
+      "Content-Type" : {
+        "equalTo" : "application/json"
+      },
+      "Accept" : {
+        "equalTo" : "*/*"
+      },
+      "X-Request-ID" : {
+        "equalTo" : "seed-recording-1779183519241040000"
+      }
+    },
+    "bodyPatterns" : [ {
+      "equalToJson" : "{\n    \"searchSpec\": {\n      \"currentTimeMillis\": 1716000000000,\n      \"searchSpecCurrency\": \"IDR\",\n      \"numberOfSeats\": { \"numAdults\": 1, \"numChildren\": 0, \"numInfants\": 0 },\n      \"ticketIntegratorType\": \"REGULAR\",\n      \"locale\": \"id_ID\"\n    },\n    \"routes\": [\n      {\n        \"segments\": [\n          {\n            \"airlineId\": \"QZ\",\n            \"flightCode\": \"QZ-7521\",\n            \"sourceAirport\": \"CGK\",\n            \"destinationAirport\": \"KUL\",\n            \"subclass\": \"C\"\n          }\n        ]\n      }\n    ],\n    \"providerFare\": {\n      \"baseFare\": { \"currency\": \"IDR\", \"amount\": 3500000 },\n      \"totalFare\": { \"currency\": \"IDR\", \"amount\": 3800000 }\n    },\n    \"ruleContext\": {\n      \"channelType\": \"B2B\",\n      \"productType\": \"STANDALONE\",\n      \"profileName\": \"CORPORATE\"\n    }\n  }",
+      "ignoreArrayOrder" : true,
+      "ignoreExtraElements" : true
+    } ]
+  },
+  "response" : {
+    "status" : 200,
+    "body" : "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"method field not provided  id: null\"}}",
+    "headers" : {
+      "vary" : "accept-encoding",
+      "Date" : "Tue, 19 May 2026 09:38:40 GMT",
+      "Content-Type" : "application/json;charset=utf-8"
+    }
+  },
+  "uuid" : "3cde480c-a28d-42a1-b534-fcef4b618a76",
+  "persistent" : true,
+  "insertionIndex" : 10
+}

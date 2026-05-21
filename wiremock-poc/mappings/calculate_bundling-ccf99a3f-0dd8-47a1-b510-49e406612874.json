@@ -1,0 +1,36 @@
+{
+  "id" : "ccf99a3f-0dd8-47a1-b510-49e406612874",
+  "name" : "calculate_bundling",
+  "request" : {
+    "url" : "/calculate/bundling",
+    "method" : "POST",
+    "headers" : {
+      "Content-Type" : {
+        "equalTo" : "application/json"
+      },
+      "Accept" : {
+        "equalTo" : "*/*"
+      },
+      "X-Request-ID" : {
+        "equalTo" : "seed-recording-1779183520028342000"
+      }
+    },
+    "bodyPatterns" : [ {
+      "equalToJson" : "{\n    \"searchSpec\": {\n      \"currentTimeMillis\": 1716000000000,\n      \"userInterface\": \"DESKTOP_WEB\",\n      \"searchSpecCurrency\": \"IDR\",\n      \"numberOfSeats\": { \"numAdults\": 1, \"numChildren\": 0, \"numInfants\": 0 },\n      \"locale\": \"id_ID\"\n    },\n    \"bundleSpec\": {\n      \"bundleType\": \"FLIGHT_HOTEL\",\n      \"components\": [\n        {\n          \"componentType\": \"FLIGHT\",\n          \"priceId\": \"GA-price_bundle_001\",\n          \"baseFare\": { \"currency\": \"IDR\", \"amount\": 800000 }\n        },\n        {\n          \"componentType\": \"HOTEL\",\n          \"priceId\": \"HTL-price_bundle_001\",\n          \"baseFare\": { \"currency\": \"IDR\", \"amount\": 500000 }\n        }\n      ]\n    },\n    \"processingSpec\": {\n      \"profileFunnelSpec\": {\n        \"groupType\": \"TRAVELOKA\",\n        \"productType\": \"BUNDLE\"\n      },\n      \"calculateDiscount\": true\n    }\n  }",
+      "ignoreArrayOrder" : true,
+      "ignoreExtraElements" : true
+    } ]
+  },
+  "response" : {
+    "status" : 200,
+    "body" : "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"method field not provided  id: null\"}}",
+    "headers" : {
+      "vary" : "accept-encoding",
+      "Date" : "Tue, 19 May 2026 09:38:40 GMT",
+      "Content-Type" : "application/json;charset=utf-8"
+    }
+  },
+  "uuid" : "ccf99a3f-0dd8-47a1-b510-49e406612874",
+  "persistent" : true,
+  "insertionIndex" : 7
+}

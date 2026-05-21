@@ -1,0 +1,94 @@
+<mxfile host="app.diagrams.net" modified="2026-05-20T02:00:00.000Z" agent="draw.io" version="24.0.0">
+  <diagram id="flow-a" name="Flow A - New Feature Test Generation">
+    <mxGraphModel dx="1200" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1169" pageHeight="1400" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- Step 1: Trigger -->
+        <mxCell id="step1" value="Step 1: Trigger&#xa;PR Webhook / @testgen genspec / PRD" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;fillColor=#dae8fc;strokeColor=#6c8ebf;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="300" y="40" width="340" height="50" as="geometry" />
+        </mxCell>
+
+        <!-- Step 2: Planner -->
+        <mxCell id="step2" value="Step 2: Planner Agent&#xa;Analyze intent → Identify endpoints → Define strategy" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1">
+          <mxGeometry x="300" y="130" width="340" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="arr12" style="edgeStyle=orthogonalEdgeStyle;rounded=1;" edge="1" parent="1" source="step1" target="step2"><mxGeometry relative="1" as="geometry" /></mxCell>
+
+        <!-- Step 3: Context -->
+        <mxCell id="step3" value="Step 3: Context Agent&#xa;Collect code / seeds / feature flags / call chains" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1">
+          <mxGeometry x="300" y="220" width="340" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="arr23" style="edgeStyle=orthogonalEdgeStyle;rounded=1;" edge="1" parent="1" source="step2" target="step3"><mxGeometry relative="1" as="geometry" /></mxCell>
+
+        <!-- Step 4: Generator -->
+        <mxCell id="step4" value="Step 4: Generator Agent&#xa;Generate YAML test spec" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1">
+          <mxGeometry x="300" y="310" width="340" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="arr34" style="edgeStyle=orthogonalEdgeStyle;rounded=1;" edge="1" parent="1" source="step3" target="step4"><mxGeometry relative="1" as="geometry" /></mxCell>
+
+        <!-- Step 5: Reviewer -->
+        <mxCell id="step5" value="Step 5: AI Reviewer (≤3 rounds)&#xa;Structural / Logic / Coverage / Actionability" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1">
+          <mxGeometry x="300" y="400" width="340" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="arr45" style="edgeStyle=orthogonalEdgeStyle;rounded=1;" edge="1" parent="1" source="step4" target="step5"><mxGeometry relative="1" as="geometry" /></mxCell>
+
+        <!-- Reject loop -->
+        <mxCell id="reject-label" value="Reject" style="text;html=1;align=center;verticalAlign=middle;resizable=0;points=[];autosize=1;strokeColor=none;fillColor=none;fontSize=14;fontColor=#CC0000;" vertex="1" parent="1">
+          <mxGeometry x="200" y="370" width="60" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="reject-arrow" style="edgeStyle=orthogonalEdgeStyle;rounded=1;dashed=1;strokeColor=#CC0000;exitX=0;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="step5" target="step4">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="240" y="425" />
+              <mxPoint x="240" y="335" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+
+        <!-- Step 6: Human Approval -->
+        <mxCell id="step6" value="Step 6: Human Approval&#xa;Submit PR → Lark Card → [Approve &amp; Run]" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;fillColor=#fff2cc;strokeColor=#d6b656;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="300" y="500" width="340" height="60" as="geometry" />
+        </mxCell>
+        <mxCell id="arr56" style="edgeStyle=orthogonalEdgeStyle;rounded=1;" edge="1" parent="1" source="step5" target="step6">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="pass-label" value="Pass" style="text;html=1;align=center;verticalAlign=middle;resizable=0;points=[];autosize=1;strokeColor=none;fillColor=none;fontSize=14;fontColor=#007700;" vertex="1" parent="1">
+          <mxGeometry x="650" y="450" width="50" height="30" as="geometry" />
+        </mxCell>
+
+        <!-- Approval detail boxes -->
+        <mxCell id="pr-box" value="PR to&#xa;test-specs/" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="700" y="490" width="120" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="lark-box" value="Lark&#xa;Approval Card" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="700" y="540" width="120" height="40" as="geometry" />
+        </mxCell>
+
+        <!-- Step 7: Executor -->
+        <mxCell id="step7" value="Step 7: Executor Agent&#xa;Start sandbox → Execute HTTP tests → Collect results" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="1">
+          <mxGeometry x="300" y="610" width="340" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="arr67" style="edgeStyle=orthogonalEdgeStyle;rounded=1;" edge="1" parent="1" source="step6" target="step7">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="merge-label" value="Merged" style="text;html=1;align=center;verticalAlign=middle;resizable=0;points=[];autosize=1;strokeColor=none;fillColor=none;fontSize=14;fontColor=#007700;" vertex="1" parent="1">
+          <mxGeometry x="650" y="575" width="60" height="30" as="geometry" />
+        </mxCell>
+
+        <!-- Step 8: Quality Gate -->
+        <mxCell id="step8" value="Step 8: Quality Gate&#xa;GO / GO_WITH_WARNINGS / NO_GO" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1">
+          <mxGeometry x="300" y="700" width="340" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="arr78" style="edgeStyle=orthogonalEdgeStyle;rounded=1;" edge="1" parent="1" source="step7" target="step8"><mxGeometry relative="1" as="geometry" /></mxCell>
+
+        <!-- Step 9: Report -->
+        <mxCell id="step9" value="Step 9: Report&#xa;PR Comment + Lark Notification + Bug Report" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;fillColor=#ffe6cc;strokeColor=#d79b00;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="300" y="790" width="340" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="arr89" style="edgeStyle=orthogonalEdgeStyle;rounded=1;" edge="1" parent="1" source="step8" target="step9"><mxGeometry relative="1" as="geometry" /></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

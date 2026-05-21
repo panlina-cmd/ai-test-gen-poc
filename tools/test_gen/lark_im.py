@@ -77,11 +77,13 @@ class LarkIMClient:
         *,
         receive_id_type: str = "chat_id",
         reply_to_message_id: Optional[str] = None,
+        root_id: Optional[str] = None,
     ) -> dict[str, Any]:
         content = json.dumps({"text": text}, ensure_ascii=False)
         return self._send("text", receive_id, content,
                           receive_id_type=receive_id_type,
-                          reply_to_message_id=reply_to_message_id)
+                          reply_to_message_id=reply_to_message_id,
+                          root_id=root_id)
 
     def send_card(
         self,
@@ -106,14 +108,17 @@ class LarkIMClient:
         *,
         receive_id_type: str,
         reply_to_message_id: Optional[str],
+        root_id: Optional[str] = None,
     ) -> dict[str, Any]:
         if self._mock:
             return self._send_mock(msg_type, receive_id, content,
                                    receive_id_type=receive_id_type,
-                                   reply_to_message_id=reply_to_message_id)
+                                   reply_to_message_id=reply_to_message_id,
+                                   root_id=root_id)
         return self._send_real(msg_type, receive_id, content,
                                receive_id_type=receive_id_type,
-                               reply_to_message_id=reply_to_message_id)
+                               reply_to_message_id=reply_to_message_id,
+                               root_id=root_id)
 
     def _send_mock(
         self,
@@ -123,6 +128,7 @@ class LarkIMClient:
         *,
         receive_id_type: str,
         reply_to_message_id: Optional[str],
+        root_id: Optional[str] = None,
     ) -> dict[str, Any]:
         with self._lock:
             self._mock_counter += 1
@@ -133,6 +139,7 @@ class LarkIMClient:
             "receive_id": receive_id,
             "receive_id_type": receive_id_type,
             "reply_to_message_id": reply_to_message_id,
+            "root_id": root_id,
             "content": content,
         }
         # Materialise the parsed text so test assertions don't have to
@@ -166,6 +173,7 @@ class LarkIMClient:
         *,
         receive_id_type: str,
         reply_to_message_id: Optional[str],
+        root_id: Optional[str] = None,
     ) -> dict[str, Any]:
         import httpx
 
@@ -178,7 +186,12 @@ class LarkIMClient:
             "msg_type": msg_type,
             "content": content,
         }
-        if reply_to_message_id:
+        if root_id:
+            # Send as a thread reply (appears inside thread, not in main chat)
+            payload["receive_id"] = receive_id
+            payload["root_id"] = root_id
+            url = f"{LARK_BASE}/im/v1/messages?receive_id_type={receive_id_type}"
+        elif reply_to_message_id:
             url = f"{LARK_BASE}/im/v1/messages/{reply_to_message_id}/reply"
         else:
             payload["receive_id"] = receive_id

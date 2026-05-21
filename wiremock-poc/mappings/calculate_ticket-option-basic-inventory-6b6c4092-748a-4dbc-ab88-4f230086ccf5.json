@@ -1,0 +1,36 @@
+{
+  "id" : "6b6c4092-748a-4dbc-ab88-4f230086ccf5",
+  "name" : "calculate_ticket-option-basic-inventory",
+  "request" : {
+    "url" : "/calculate/ticket-option-basic-inventory",
+    "method" : "POST",
+    "headers" : {
+      "Content-Type" : {
+        "equalTo" : "application/json"
+      },
+      "Accept" : {
+        "equalTo" : "*/*"
+      },
+      "X-Request-ID" : {
+        "equalTo" : "seed-recording-1779183520490797000"
+      }
+    },
+    "bodyPatterns" : [ {
+      "equalToJson" : "{\n    \"searchSpec\": {\n      \"currentTimeMillis\": 1716000000000,\n      \"userInterface\": \"MOBILE_APPS_ANDROID\",\n      \"searchSpecCurrency\": \"IDR\",\n      \"numberOfSeats\": { \"numAdults\": 2, \"numChildren\": 0, \"numInfants\": 0 },\n      \"locale\": \"id_ID\"\n    },\n    \"inventorySpec\": {\n      \"providerId\": \"SJ_c\",\n      \"routes\": [\n        {\n          \"segments\": [\n            {\n              \"airlineId\": \"SJ\",\n              \"flightCode\": \"SJ-255\",\n              \"sourceAirport\": \"DPS\",\n              \"destinationAirport\": \"CGK\",\n              \"subclass\": \"L\",\n              \"departDate\": { \"month\": 8, \"day\": 10, \"year\": 2026 }\n            }\n          ]\n        }\n      ],\n      \"ticketOptions\": [\n        {\n          \"optionType\": \"BAGGAGE\",\n          \"weight\": 30,\n          \"unit\": \"KG\"\n        },\n        {\n          \"optionType\": \"SEAT\",\n          \"seatRow\": 5,\n          \"seatColumn\": \"A\"\n        }\n      ]\n    },\n    \"processingSpec\": {\n      \"profileFunnelSpec\": {\n        \"groupType\": \"TRAVELOKA\",\n        \"productType\": \"STANDALONE\"\n      }\n    }\n  }",
+      "ignoreArrayOrder" : true,
+      "ignoreExtraElements" : true
+    } ]
+  },
+  "response" : {
+    "status" : 200,
+    "body" : "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"method field not provided  id: null\"}}",
+    "headers" : {
+      "vary" : "accept-encoding",
+      "Date" : "Tue, 19 May 2026 09:38:41 GMT",
+      "Content-Type" : "application/json;charset=utf-8"
+    }
+  },
+  "uuid" : "6b6c4092-748a-4dbc-ab88-4f230086ccf5",
+  "persistent" : true,
+  "insertionIndex" : 5
+}

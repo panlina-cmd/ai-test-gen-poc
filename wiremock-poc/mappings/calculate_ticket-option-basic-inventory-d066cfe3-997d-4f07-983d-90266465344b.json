@@ -1,0 +1,36 @@
+{
+  "id" : "d066cfe3-997d-4f07-983d-90266465344b",
+  "name" : "calculate_ticket-option-basic-inventory",
+  "request" : {
+    "url" : "/calculate/ticket-option-basic-inventory",
+    "method" : "POST",
+    "headers" : {
+      "Content-Type" : {
+        "equalTo" : "application/json"
+      },
+      "Accept" : {
+        "equalTo" : "*/*"
+      },
+      "X-Request-ID" : {
+        "equalTo" : "seed-recording-1779183520259404000"
+      }
+    },
+    "bodyPatterns" : [ {
+      "equalToJson" : "{\n    \"searchSpec\": {\n      \"currentTimeMillis\": 1716000000000,\n      \"userInterface\": \"DESKTOP_WEB\",\n      \"searchSpecCurrency\": \"IDR\",\n      \"numberOfSeats\": { \"numAdults\": 1, \"numChildren\": 0, \"numInfants\": 0 },\n      \"locale\": \"id_ID\"\n    },\n    \"inventorySpec\": {\n      \"providerId\": \"GA_c\",\n      \"routes\": [\n        {\n          \"segments\": [\n            {\n              \"airlineId\": \"GA\",\n              \"flightCode\": \"GA-450\",\n              \"sourceAirport\": \"CGK\",\n              \"destinationAirport\": \"SIN\",\n              \"subclass\": \"Y\",\n              \"departDate\": { \"month\": 8, \"day\": 1, \"year\": 2026 }\n            }\n          ]\n        }\n      ],\n      \"ticketOptions\": [\n        {\n          \"optionType\": \"BAGGAGE\",\n          \"weight\": 20,\n          \"unit\": \"KG\"\n        },\n        {\n          \"optionType\": \"MEAL\",\n          \"mealCode\": \"AVML\"\n        }\n      ]\n    },\n    \"processingSpec\": {\n      \"profileFunnelSpec\": {\n        \"groupType\": \"TRAVELOKA\",\n        \"productType\": \"STANDALONE\"\n      }\n    }\n  }",
+      "ignoreArrayOrder" : true,
+      "ignoreExtraElements" : true
+    } ]
+  },
+  "response" : {
+    "status" : 200,
+    "body" : "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":\"method field not provided  id: null\"}}",
+    "headers" : {
+      "vary" : "accept-encoding",
+      "Date" : "Tue, 19 May 2026 09:38:41 GMT",
+      "Content-Type" : "application/json;charset=utf-8"
+    }
+  },
+  "uuid" : "d066cfe3-997d-4f07-983d-90266465344b",
+  "persistent" : true,
+  "insertionIndex" : 6
+}
