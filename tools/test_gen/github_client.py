@@ -103,7 +103,13 @@ class _MockBackend:
         pr = self._prs.get(pr_number)
         if pr is None:
             raise GithubClientError(f"unknown PR #{pr_number}")
-        pr.files = list(files)
+        # Accumulate files (update existing paths, add new ones)
+        existing_paths = {f["path"]: i for i, f in enumerate(pr.files) if isinstance(f, dict)}
+        for f in files:
+            if f.get("path") in existing_paths:
+                pr.files[existing_paths[f["path"]]] = f
+            else:
+                pr.files.append(f)
         sha = self._fake_sha(str(pr_number), message, str(time.time()))
         pr.commits.append({
             "sha": sha,
@@ -181,6 +187,26 @@ class _MockBackend:
             patch = f.get("patch", "")
             parts.append(f"diff --git a/{f['filename']} b/{f['filename']}\n{patch}")
         return "\n".join(parts)
+
+    def get_file_content(self, *, branch: str, path: str) -> str:
+        # In mock mode, look for the file in the most recent push to this branch
+        for pr in self._prs.values():
+            if pr.branch == branch:
+                for f in pr.files:
+                    if isinstance(f, dict) and f.get("path") == path:
+                        return f.get("content", "")
+        raise GithubClientError(f"file not found: {path} on {branch}")
+
+    def create_check_run(
+        self, *, head_sha: str, name: str, title: str,
+        summary: str, conclusion: str, details: str = "",
+    ) -> dict[str, Any]:
+        return {
+            "id": 99999,
+            "name": name,
+            "conclusion": conclusion,
+            "html_url": f"https://github.com/{self.repo_name}/runs/99999",
+        }
 
     # Test/seed helpers — never exposed in real backend.
     def seed_pr(
@@ -378,6 +404,30 @@ class _RealBackend:
             raise GithubClientError(
                 f"get_pr_diff({pr_number}) failed: {exc}"
             ) from exc
+
+    def get_file_content(self, *, branch: str, path: str) -> str:
+        try:
+            content = self._repo.get_contents(path, ref=branch)
+            return content.decoded_content.decode("utf-8")
+        except Exception as exc:
+            raise GithubClientError(f"get_file_content({path}, {branch}) failed: {exc}") from exc
+
+    def create_check_run(
+        self, *, head_sha: str, name: str, title: str,
+        summary: str, conclusion: str, details: str = "",
+    ) -> dict[str, Any]:
+        check = self._repo.create_check_run(
+            name=name,
+            head_sha=head_sha,
+            conclusion=conclusion,
+            output={"title": title, "summary": summary, "text": details},
+        )
+        return {
+            "id": check.id,
+            "name": name,
+            "conclusion": conclusion,
+            "html_url": check.html_url,
+        }
 
 
 # ─────────────────────────── public facade ────────────────────────────────

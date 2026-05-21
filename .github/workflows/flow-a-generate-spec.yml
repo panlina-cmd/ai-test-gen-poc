@@ -1,0 +1,51 @@
+name: "Flow A: Generate Test Spec"
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "PR number in target repo"
+        required: true
+        type: number
+      repo:
+        description: "Source repository (owner/name)"
+        required: true
+        type: string
+        default: "traveloka/fpr-fprtckt"
+      head_sha:
+        description: "PR head commit SHA"
+        required: true
+        type: string
+
+jobs:
+  generate-spec:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout ai-test-gen-poc
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: tools/test_gen/requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r tools/test_gen/requirements.txt
+
+      - name: Generate test spec
+        env:
+          GITHUB_TOKEN: ${{ secrets.FPRTCKT_PAT }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LLM_MODEL: gemini-2.5-flash
+          POC_GITHUB_REPO: ${{ inputs.repo }}
+        run: |
+          python scripts/flow_a_cli.py generate --pr ${{ inputs.pr_number }}
+
+      - name: Report status
+        if: failure()
+        run: echo "::error::Flow A spec generation failed for PR #${{ inputs.pr_number }}"

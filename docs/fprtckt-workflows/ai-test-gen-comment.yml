@@ -1,0 +1,60 @@
+name: "AI Test Gen: Handle Commands"
+
+on:
+  issue_comment:
+    types: [created]
+
+jobs:
+  handle-command:
+    if: |
+      github.event.issue.pull_request &&
+      (startsWith(github.event.comment.body, '/approve-spec') ||
+       startsWith(github.event.comment.body, '/refine-spec'))
+    runs-on: ubuntu-latest
+    steps:
+      - name: Parse command
+        id: parse
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const body = context.payload.comment.body.trim();
+            let command = '';
+            let feedback = '';
+            if (body.startsWith('/approve-spec')) {
+              command = 'approve';
+            } else if (body.startsWith('/refine-spec')) {
+              command = 'refine';
+              feedback = body.replace('/refine-spec', '').trim();
+            }
+            core.setOutput('command', command);
+            core.setOutput('feedback', feedback);
+            core.setOutput('pr_number', String(context.payload.issue.number));
+
+      - name: React to comment
+        uses: actions/github-script@v7
+        with:
+          script: |
+            await github.rest.reactions.createForIssueComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              comment_id: context.payload.comment.id,
+              content: 'rocket'
+            });
+
+      - name: Dispatch to AI Test Gen
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.AI_TEST_GEN_PAT }}
+          script: |
+            await github.rest.actions.createWorkflowDispatch({
+              owner: 'traveloka',
+              repo: 'ai-test-gen-poc',
+              workflow_id: 'flow-a-on-comment.yml',
+              ref: 'main',
+              inputs: {
+                pr_number: '${{ steps.parse.outputs.pr_number }}',
+                command: '${{ steps.parse.outputs.command }}',
+                feedback: '${{ steps.parse.outputs.feedback }}',
+                repo: context.payload.repository.full_name
+              }
+            })

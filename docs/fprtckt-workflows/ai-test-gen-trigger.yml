@@ -1,0 +1,29 @@
+name: "AI Test Gen: Trigger on PR"
+
+on:
+  pull_request:
+    types: [opened, synchronize]
+    paths:
+      - "**.java"
+      - "**.kt"
+
+jobs:
+  trigger-ai-agent:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Dispatch to AI Test Gen
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.AI_TEST_GEN_PAT }}
+          script: |
+            await github.rest.actions.createWorkflowDispatch({
+              owner: 'traveloka',
+              repo: 'ai-test-gen-poc',
+              workflow_id: 'flow-a-generate-spec.yml',
+              ref: 'main',
+              inputs: {
+                pr_number: String(context.payload.pull_request.number),
+                repo: context.payload.repository.full_name,
+                head_sha: context.payload.pull_request.head.sha
+              }
+            })
