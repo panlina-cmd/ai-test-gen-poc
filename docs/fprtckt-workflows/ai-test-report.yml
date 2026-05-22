@@ -1,0 +1,226 @@
+name: "AI Test Gen: Report Results"
+# Runs AFTER the existing CI Test completes.
+# Fetches the Karate report and extracts AI-generated test results,
+# then creates a dedicated "AI Integration Test" Check Run.
+
+on:
+  workflow_run:
+    workflows: ["CI Test"]
+    types: [completed]
+
+jobs:
+  report-ai-results:
+    # Only run if CI Test succeeded or failed (not cancelled/skipped)
+    if: >-
+      github.event.workflow_run.conclusion == 'success' ||
+      github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    permissions:
+      checks: write
+      pull-requests: write
+      issues: write
+      actions: read
+
+    steps:
+      - name: Get PR info from triggering workflow
+        id: pr-info
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const run = context.payload.workflow_run;
+            const headSha = run.head_sha;
+            const branch = run.head_branch;
+
+            // Find the PR for this branch
+            const { data: prs } = await github.rest.pulls.list({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              head: `${context.repo.owner}:${branch}`,
+              state: 'open'
+            });
+
+            if (prs.length === 0) {
+              core.info(`No open PR found for branch ${branch}, skipping`);
+              core.setOutput('has_pr', 'false');
+              return;
+            }
+
+            const pr = prs[0];
+            core.setOutput('has_pr', 'true');
+            core.setOutput('pr_number', String(pr.number));
+            core.setOutput('head_sha', headSha);
+            core.setOutput('run_id', String(run.id));
+
+      - name: Check if AI test files exist in PR
+        if: steps.pr-info.outputs.has_pr == 'true'
+        id: check-ai-files
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const prNumber = parseInt('${{ steps.pr-info.outputs.pr_number }}');
+            const { data: files } = await github.rest.pulls.listFiles({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: prNumber,
+              per_page: 100
+            });
+            const aiFiles = files.filter(f =>
+              f.filename.includes('ai-generated/') && f.filename.endsWith('.feature')
+            );
+            core.setOutput('has_ai_tests', String(aiFiles.length > 0));
+            core.setOutput('ai_file_count', String(aiFiles.length));
+            if (aiFiles.length === 0) {
+              core.info('No AI-generated test files in this PR, skipping');
+            }
+
+      - name: Find Karate report URL from CI comments
+        if: steps.check-ai-files.outputs.has_ai_tests == 'true'
+        id: find-report
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const prNumber = parseInt('${{ steps.pr-info.outputs.pr_number }}');
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: prNumber,
+              per_page: 30,
+              direction: 'desc'
+            });
+
+            // Find the latest CI result comment with report URL
+            let reportUrl = '';
+            for (const c of comments) {
+              const match = c.body.match(/\[Report\]\((https:\/\/tqs-test-report[^)]+)\)/);
+              if (match) {
+                reportUrl = match[1];
+                break;
+              }
+            }
+
+            if (reportUrl) {
+              core.setOutput('report_url', reportUrl);
+              core.setOutput('has_report', 'true');
+              // Derive tags URL
+              const tagsUrl = reportUrl.replace('karate-summary.html', 'karate-tags.html');
+              core.setOutput('tags_url', tagsUrl);
+            } else {
+              core.setOutput('has_report', 'false');
+              core.info('No Karate report URL found in PR comments');
+            }
+
+      - name: Fetch and parse AI test results from Karate report
+        if: steps.find-report.outputs.has_report == 'true'
+        id: parse-results
+        run: |
+          REPORT_URL="${{ steps.find-report.outputs.report_url }}"
+          # Fetch the summary JSON (Karate outputs karate-summary-json.txt alongside HTML)
+          JSON_URL=$(echo "$REPORT_URL" | sed 's/karate-summary.html/karate-summary-json.txt/')
+
+          echo "Fetching: $JSON_URL"
+          if curl -sf "$JSON_URL" -o /tmp/karate-summary.json 2>/dev/null; then
+            echo "has_json=true" >> $GITHUB_OUTPUT
+            # Parse: look for ai-generated scenarios
+            python3 -c "
+          import json, sys
+          try:
+              with open('/tmp/karate-summary.json') as f:
+                  data = json.load(f)
+              # Karate summary JSON has featureSummary array
+              ai_total = 0
+              ai_passed = 0
+              ai_failed = 0
+              for feature in data.get('featureSummary', []):
+                  # Check if feature file path contains ai-generated
+                  name = feature.get('relativePath', '') or feature.get('name', '')
+                  if 'ai-generated' in name:
+                      ai_total += feature.get('scenarioCount', 0)
+                      ai_passed += feature.get('scenarioPassCount', feature.get('passedCount', 0))
+                      ai_failed += feature.get('failedCount', 0)
+              print(f'ai_total={ai_total}')
+              print(f'ai_passed={ai_passed}')
+              print(f'ai_failed={ai_failed}')
+          except Exception as e:
+              print(f'ai_total=0')
+              print(f'ai_passed=0')
+              print(f'ai_failed=0')
+              print(f'parse_error={e}', file=sys.stderr)
+          " >> $GITHUB_OUTPUT
+          else
+            echo "has_json=false" >> $GITHUB_OUTPUT
+            echo "ai_total=0" >> $GITHUB_OUTPUT
+            echo "ai_passed=0" >> $GITHUB_OUTPUT
+            echo "ai_failed=0" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Create AI Integration Test Check Run
+        if: steps.check-ai-files.outputs.has_ai_tests == 'true'
+        uses: actions/github-script@v7
+        env:
+          AI_TOTAL: ${{ steps.parse-results.outputs.ai_total || '0' }}
+          AI_PASSED: ${{ steps.parse-results.outputs.ai_passed || '0' }}
+          AI_FAILED: ${{ steps.parse-results.outputs.ai_failed || '0' }}
+          HAS_JSON: ${{ steps.parse-results.outputs.has_json || 'false' }}
+          REPORT_URL: ${{ steps.find-report.outputs.report_url || '' }}
+          CI_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+        with:
+          script: |
+            const headSha = '${{ steps.pr-info.outputs.head_sha }}';
+            const prNumber = parseInt('${{ steps.pr-info.outputs.pr_number }}');
+            const aiTotal = parseInt(process.env.AI_TOTAL);
+            const aiPassed = parseInt(process.env.AI_PASSED);
+            const aiFailed = parseInt(process.env.AI_FAILED);
+            const hasJson = process.env.HAS_JSON === 'true';
+            const reportUrl = process.env.REPORT_URL;
+            const ciConclusion = process.env.CI_CONCLUSION;
+
+            let conclusion, title;
+            if (ciConclusion === 'failure') {
+              conclusion = 'failure';
+              title = '❌ CI Test failed — AI tests may not have run';
+            } else if (!hasJson || aiTotal === 0) {
+              conclusion = 'neutral';
+              title = '⚠️ AI test results not found in Karate report';
+            } else if (aiFailed === 0) {
+              conclusion = 'success';
+              title = `✅ AI Tests: ${aiPassed}/${aiTotal} passed`;
+            } else {
+              conclusion = 'failure';
+              title = `❌ AI Tests: ${aiPassed}/${aiTotal} passed, ${aiFailed} failed`;
+            }
+
+            await github.rest.checks.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              name: 'AI Integration Test',
+              head_sha: headSha,
+              status: 'completed',
+              conclusion: conclusion,
+              completed_at: new Date().toISOString(),
+              output: {
+                title: title,
+                summary: [
+                  '## AI-Generated Test Results\n',
+                  '| Metric | Value |',
+                  '|--------|-------|',
+                  `| AI Scenarios | ${aiTotal} |`,
+                  `| Passed | ${aiPassed} |`,
+                  `| Failed | ${aiFailed} |`,
+                  `| CI Conclusion | ${ciConclusion} |`,
+                  reportUrl ? `\n[📊 Full Karate Report](${reportUrl})` : '',
+                ].join('\n'),
+              }
+            });
+
+            // Post summary comment
+            if (prNumber > 0 && aiTotal > 0) {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: prNumber,
+                body: `### ${title}\n\n` +
+                  `| Metric | Value |\n|--------|-------|\n` +
+                  `| AI Scenarios | ${aiTotal} |\n| Passed | ${aiPassed} |\n| Failed | ${aiFailed} |\n\n` +
+                  (reportUrl ? `[📊 Full Karate Report](${reportUrl})\n` : '')
+              });
+            }

@@ -1,68 +1,41 @@
-name: "AI Test Gen: Run AI-Generated Tests"
-# Triggers the existing CI infrastructure to run tests after AI commits .feature files.
-# AI-generated tests use @fprtckt @ai-generated tags and are included in the regular
-# service test suite which runs in ECS (VPC access to staging endpoints).
-#
-# Flow:
-#   1. AI commits .feature files → this workflow triggers (push path filter)
-#   2. Posts gatekeeper/test comment → existing ci_test.yaml runs in ECS
-#   3. Creates "AI Integration Test" Check Run as a status indicator
+name: "AI Test Gen: Tests Pending"
+# Creates a pending "AI Integration Test" Check Run when AI test files are committed.
+# The actual test execution happens via the existing CI Test workflow (ECS-based).
+# Results are reported by ai-test-report.yml (workflow_run trigger).
 
 on:
-  workflow_dispatch:
-    inputs:
-      pr_number:
-        description: "PR number with AI-generated tests"
-        required: true
-        type: string
-      head_sha:
-        description: "PR head commit SHA to attach Check Run to"
-        required: true
-        type: string
   push:
     paths:
       - "service-test/src/test/java/fprtckt/ai-generated/**"
 
 jobs:
-  trigger-existing-ci:
+  mark-pending:
     runs-on: ubuntu-latest
     permissions:
-      contents: read
       checks: write
-      issues: write
-      pull-requests: write
+      pull-requests: read
     steps:
-      - name: Determine PR number
+      - name: Find PR for this branch
         id: pr-info
         uses: actions/github-script@v7
         with:
           script: |
-            let prNumber = '${{ inputs.pr_number }}';
-            let headSha = '${{ inputs.head_sha || github.sha }}';
-
-            if (!prNumber || prNumber === '') {
-              // For push events: find the PR associated with this branch
-              const branch = context.ref.replace('refs/heads/', '');
-              const { data: prs } = await github.rest.pulls.list({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                head: `${context.repo.owner}:${branch}`,
-                state: 'open'
-              });
-              if (prs.length > 0) {
-                prNumber = String(prs[0].number);
-                headSha = prs[0].head.sha;
-                core.info(`Found PR #${prNumber} for branch ${branch}`);
-              } else {
-                core.info(`No open PR found for branch ${branch}, skipping`);
-                prNumber = '0';
-              }
+            const branch = context.ref.replace('refs/heads/', '');
+            const { data: prs } = await github.rest.pulls.list({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              head: `${context.repo.owner}:${branch}`,
+              state: 'open'
+            });
+            if (prs.length > 0) {
+              core.setOutput('pr_number', String(prs[0].number));
+              core.setOutput('has_pr', 'true');
+            } else {
+              core.setOutput('has_pr', 'false');
             }
-            core.setOutput('pr_number', prNumber);
-            core.setOutput('head_sha', headSha);
 
       - name: Create pending Check Run
-        if: steps.pr-info.outputs.pr_number != '0'
+        if: steps.pr-info.outputs.has_pr == 'true'
         uses: actions/github-script@v7
         with:
           script: |
@@ -70,53 +43,15 @@ jobs:
               owner: context.repo.owner,
               repo: context.repo.repo,
               name: 'AI Integration Test',
-              head_sha: '${{ steps.pr-info.outputs.head_sha }}',
+              head_sha: context.sha,
               status: 'in_progress',
               started_at: new Date().toISOString(),
               output: {
-                title: '🔄 AI tests triggered — waiting for CI',
+                title: '🔄 AI tests running via CI',
                 summary: [
-                  '## AI-Generated Tests\n',
-                  'AI-generated test files detected. The existing CI infrastructure ',
-                  '(ECS-based service test) has been triggered to run all `@fprtckt` tests ',
-                  'including AI-generated ones (`@ai-generated`).\n\n',
-                  'Check the **PR Inter Service Test** status for results.',
+                  'AI-generated test files were committed. The existing CI Test ',
+                  'workflow will run these tests in the staging environment (ECS).\n\n',
+                  'This check will be updated with results once CI completes.',
                 ].join(''),
               }
-            });
-
-      - name: Trigger existing CI via gatekeeper/test
-        if: steps.pr-info.outputs.pr_number != '0'
-        uses: actions/github-script@v7
-        with:
-          script: |
-            const prNumber = parseInt('${{ steps.pr-info.outputs.pr_number }}');
-            // Post gatekeeper/test comment to trigger the existing CI
-            await github.rest.issues.createComment({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: prNumber,
-              body: 'gatekeeper/test\n\n_Triggered automatically by AI Test Gen after committing generated test files._'
-            });
-            core.info(`Posted gatekeeper/test on PR #${prNumber}`);
-
-      - name: Post status comment on PR
-        if: steps.pr-info.outputs.pr_number != '0'
-        uses: actions/github-script@v7
-        with:
-          script: |
-            const prNumber = parseInt('${{ steps.pr-info.outputs.pr_number }}');
-            await github.rest.issues.createComment({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: prNumber,
-              body: [
-                '### 🧪 AI-Generated Tests Committed\n',
-                'Test files have been committed to this PR. The service test CI has been ',
-                'triggered to run all tests (including AI-generated ones) in the staging environment.\n\n',
-                '**What to expect:**\n',
-                '- The **PR Inter Service Test** check will show overall results\n',
-                '- AI-generated scenarios are tagged `@ai-generated` within the regular test run\n',
-                '- Check the Karate report for individual scenario results\n',
-              ].join('')
             });
