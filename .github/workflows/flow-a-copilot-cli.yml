@@ -1,0 +1,166 @@
+name: "Flow A (Copilot CLI): Generate Test Spec"
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "PR number in target repo"
+        required: true
+        type: number
+      repo:
+        description: "Source repository (owner/name)"
+        required: true
+        type: string
+        default: "traveloka/fpr-fprtckt"
+      head_sha:
+        description: "PR head commit SHA"
+        required: true
+        type: string
+      mode:
+        description: "Which engine to use"
+        required: true
+        type: choice
+        options:
+          - copilot-cli
+          - gemini
+          - both
+
+jobs:
+  generate-spec-copilot:
+    if: inputs.mode == 'copilot-cli' || inputs.mode == 'both'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout ai-test-gen-poc
+        uses: actions/checkout@v4
+
+      - name: Install Copilot CLI
+        run: |
+          curl -fsSL https://gh.io/copilot-install | bash
+          echo "$HOME/.local/bin" >> $GITHUB_PATH
+
+      - name: Prepare prompt
+        run: |
+          cat > /tmp/testgen-prompt.txt << 'EOF'
+          Use the testgen-fprtckt skill and test-master skill to generate integration test specs.
+
+          ## Task
+          Generate a complete YAML test spec + Karate .feature files for PR #${{ inputs.pr_number }} 
+          in repository ${{ inputs.repo }}.
+
+          ## Steps
+          1. Read the PR diff: run `gh pr diff ${{ inputs.pr_number }} --repo ${{ inputs.repo }}`
+          2. Read `tools/test_gen/knowledge/fprtckt_architecture.md` for service architecture
+          3. Read `domain-context.yaml` for domain invariants and conventions
+          4. Find relevant request samples in `wiremock-poc/mappings/` 
+          5. Generate YAML spec following the format in the testgen-fprtckt skill
+          6. Convert to Karate .feature + request JSON files
+          7. Write all output to `generated-tests/pr-${{ inputs.pr_number }}/copilot/`
+
+          ## Output Requirements
+          - YAML spec: `generated-tests/pr-${{ inputs.pr_number }}/copilot/spec.yaml`
+          - Karate feature: `generated-tests/pr-${{ inputs.pr_number }}/copilot/{endpoint}.feature`
+          - Request data: `generated-tests/pr-${{ inputs.pr_number }}/copilot/data/*.json`
+          
+          ## Quality Rules
+          - At least 1 happy path + 1 negative case per affected endpoint
+          - Use actual field names from the codebase (check PR diff and architecture doc)
+          - Assert domain invariants (e.g., totalFare = baseFare + tax + surcharge + serviceFee)
+          - Tag features with @fprtckt @ai-generated @pr-${{ inputs.pr_number }}
+          EOF
+
+      - name: Run Copilot CLI (non-interactive)
+        env:
+          GITHUB_TOKEN: ${{ secrets.FPRTCKT_PAT }}
+        run: |
+          copilot -p "$(cat /tmp/testgen-prompt.txt)" \
+            --allow-all \
+            --quiet \
+            --share generated-tests/pr-${{ inputs.pr_number }}/copilot/session.md \
+            --plugin-dir .github/skills/testgen-fprtckt
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: copilot-generated-tests-pr-${{ inputs.pr_number }}
+          path: generated-tests/pr-${{ inputs.pr_number }}/copilot/
+
+  generate-spec-gemini:
+    if: inputs.mode == 'gemini' || inputs.mode == 'both'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout ai-test-gen-poc
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: tools/test_gen/requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r tools/test_gen/requirements.txt
+
+      - name: Generate test spec (Gemini)
+        env:
+          GITHUB_TOKEN: ${{ secrets.FPRTCKT_PAT }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LLM_API_URL: "https://genai.stg.tvlk-data.com/chat/completions"
+          LLM_MODEL: gemini-2.5-flash
+          POC_GITHUB_REPO: ${{ inputs.repo }}
+        run: |
+          python scripts/flow_a_cli.py generate --pr ${{ inputs.pr_number }}
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: gemini-generated-tests-pr-${{ inputs.pr_number }}
+          path: generated-tests/pr-${{ inputs.pr_number }}/
+
+  compare-results:
+    if: inputs.mode == 'both'
+    needs: [generate-spec-copilot, generate-spec-gemini]
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download Copilot output
+        uses: actions/download-artifact@v4
+        with:
+          name: copilot-generated-tests-pr-${{ inputs.pr_number }}
+          path: results/copilot/
+
+      - name: Download Gemini output
+        uses: actions/download-artifact@v4
+        with:
+          name: gemini-generated-tests-pr-${{ inputs.pr_number }}
+          path: results/gemini/
+
+      - name: Compare outputs
+        run: |
+          echo "## Quality Comparison: Copilot CLI vs Gemini" > comparison.md
+          echo "" >> comparison.md
+          echo "### File counts" >> comparison.md
+          echo "- Copilot: $(find results/copilot -name '*.feature' | wc -l) .feature, $(find results/copilot -name '*.json' | wc -l) .json" >> comparison.md
+          echo "- Gemini: $(find results/gemini -name '*.feature' | wc -l) .feature, $(find results/gemini -name '*.json' | wc -l) .json" >> comparison.md
+          echo "" >> comparison.md
+          echo "### Scenario counts" >> comparison.md
+          echo "- Copilot: $(grep -r 'Scenario:' results/copilot/ 2>/dev/null | wc -l) scenarios" >> comparison.md
+          echo "- Gemini: $(grep -r 'Scenario:' results/gemini/ 2>/dev/null | wc -l) scenarios" >> comparison.md
+          echo "" >> comparison.md
+          echo "### Copilot YAML spec" >> comparison.md
+          echo '```yaml' >> comparison.md
+          cat results/copilot/spec.yaml 2>/dev/null || echo "(no spec.yaml found)" >> comparison.md
+          echo '```' >> comparison.md
+          cat comparison.md
+
+      - name: Upload comparison
+        uses: actions/upload-artifact@v4
+        with:
+          name: quality-comparison-pr-${{ inputs.pr_number }}
+          path: comparison.md
