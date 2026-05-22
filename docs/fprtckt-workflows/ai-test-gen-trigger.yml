@@ -15,10 +15,27 @@ env:
 jobs:
   trigger-ai-agent:
     runs-on: ubuntu-latest
-    # Skip bot-triggered synchronize events (AI Test Gen bot actor)
-    if: github.actor != 'github-actions[bot]'
     steps:
+      - name: Check if latest commit is from AI bot (loop prevention)
+        id: check-loop
+        uses: actions/github-script@v7
+        with:
+          script: |
+            // Fetch the head commit of the PR to check if it's an AI-generated commit
+            const { data: commit } = await github.rest.repos.getCommit({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              ref: context.payload.pull_request.head.sha
+            });
+            const message = commit.commit.message || '';
+            const isAiCommit = message.includes('[AI Test Gen]');
+            core.setOutput('skip', String(isAiCommit));
+            if (isAiCommit) {
+              core.info(`Skipping: latest commit is AI-generated ("${message.split('\n')[0]}")`);
+            }
+
       - name: Dispatch to AI Test Gen
+        if: steps.check-loop.outputs.skip != 'true'
         uses: actions/github-script@v7
         with:
           github-token: ${{ secrets.AI_TEST_GEN_PAT }}

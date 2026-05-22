@@ -23,9 +23,6 @@ on:
 jobs:
   run-ai-tests:
     runs-on: ubuntu-latest
-    # Skip if commit was made by the AI bot (prevent self-trigger loops)
-    # For workflow_dispatch: head_commit is null, so default to empty string
-    if: "!contains(github.event.head_commit.message || '', '[AI Test Gen]')"
     permissions:
       contents: read
       checks: write
@@ -59,14 +56,16 @@ jobs:
         working-directory: service-test
         env:
           KARATE_ENV: stg
+        shell: bash
         run: |
-          set -o pipefail
-          EXIT_CODE=0
+          set +e
           ./gradlew test \
             -Dkarate.env=stg \
             -Dkarate.tag="@ai-generated" \
             --no-daemon \
-            --info 2>&1 | tee gradle-output.txt || EXIT_CODE=${PIPESTATUS[0]:-$?}
+            --info 2>&1 | tee gradle-output.txt
+          EXIT_CODE=${PIPESTATUS[0]}
+          set -e
           echo "exit_code=$EXIT_CODE" >> $GITHUB_OUTPUT
 
           # Check if AI test files exist but no results — likely a tagging/setup issue

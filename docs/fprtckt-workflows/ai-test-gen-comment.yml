@@ -13,6 +13,7 @@ jobs:
   handle-command:
     if: |
       github.event.issue.pull_request &&
+      github.event.issue.state == 'open' &&
       (startsWith(github.event.comment.body, '/approve-spec') ||
        startsWith(github.event.comment.body, '/refine-spec')) &&
       contains(fromJSON('["MEMBER", "COLLABORATOR", "OWNER"]'), github.event.comment.author_association)
