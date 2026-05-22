@@ -11,6 +11,9 @@ jobs:
       (startsWith(github.event.comment.body, '/approve-spec') ||
        startsWith(github.event.comment.body, '/refine-spec'))
     runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      pull-requests: write
     steps:
       - name: Parse command
         id: parse

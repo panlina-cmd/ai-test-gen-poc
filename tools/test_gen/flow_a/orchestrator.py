@@ -194,16 +194,16 @@ def run_tests(
     *,
     pr_number: int,
     domain_context: dict[str, Any],
-    mode: str = "trigger",
+    mode: str = "existing-ci",
 ) -> dict[str, Any]:
     """Trigger AI-generated test execution and report results.
 
     Modes:
-      - "trigger": Dispatch the ai-test-run.yml workflow in fpr-fprtckt (for CI)
       - "local": Run Karate locally via gradle (for local demo)
-      - "existing-ci": Rely on existing CI (synchronize event) — just wait & report
+      - "existing-ci": Tests auto-run via push trigger in fpr-fprtckt's ai-test-run.yml
+                       or existing ci_test.yaml (synchronize event)
 
-    After tests complete, creates a GitHub Check Run card with results.
+    After local tests complete, creates a GitHub Check Run card with results.
 
     Returns: {"conclusion": str, "total": int, "passed": int, "failed": int, "check_id": int}
     """
@@ -212,33 +212,28 @@ def run_tests(
     gh = github_client.get_client()
     pr_info = gh.get_pr(pr_number=pr_number)
     head_sha = pr_info.get("head_sha", "")
-    repo = domain_context.get("github_repo", os.environ.get("POC_GITHUB_REPO", "traveloka/fpr-fprtckt"))
 
-    if mode == "trigger":
-        from .karate_result_parser import trigger_and_wait_for_tests
-
-        results = trigger_and_wait_for_tests(
-            pr_number=pr_number,
-            repo=repo,
-            head_sha=head_sha,
-        )
-    elif mode == "local":
+    if mode == "local":
         results = _run_tests_locally(pr_number, domain_context)
     elif mode == "existing-ci":
-        # Just inform the user that existing CI will pick up the tests
-        log.info("Tests will run via existing CI (triggered by synchronize event)")
+        # The ai-test-run.yml in fpr-fprtckt auto-triggers on push to ai-generated/**
+        # It creates its own Check Run and PR comment — no action needed from us
+        log.info("Tests will run via ai-test-run.yml (triggered by push to ai-generated/ path)")
         results = {
             "total": 0,
             "passed": 0,
             "failed": 0,
             "scenarios": [],
-            "note": "Tests triggered via existing CI pipeline. "
-                    "Comment 'gatekeeper/test' on PR to explicitly trigger.",
+            "note": (
+                "Tests triggered automatically by fpr-fprtckt's ai-test-run.yml workflow. "
+                "The commit to service-test/src/test/java/fprtckt/ai-generated/ triggers the push event. "
+                "Results will appear as 'AI Integration Test' Check Run on the PR."
+            ),
         }
     else:
-        raise ValueError(f"Unknown test mode: {mode}")
+        raise ValueError(f"Unknown test mode: {mode}. Use 'local' or 'existing-ci'.")
 
-    # Report results if we have actual test data
+    # Report results if we ran tests locally and have actual data
     if results.get("total", 0) > 0 and head_sha:
         report = report_test_results(
             head_sha=head_sha,

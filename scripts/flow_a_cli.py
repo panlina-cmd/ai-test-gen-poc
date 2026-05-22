@@ -115,9 +115,9 @@ def main():
     run.add_argument("--pr", type=int, required=True, help="PR number")
     run.add_argument(
         "--mode",
-        choices=["trigger", "local", "existing-ci"],
+        choices=["local", "existing-ci"],
         default="existing-ci",
-        help="How to run tests: trigger (dispatch workflow), local (gradle), existing-ci (rely on auto CI)",
+        help="How to run tests: local (gradle), existing-ci (rely on auto-triggered workflow)",
     )
 
     args = parser.parse_args()

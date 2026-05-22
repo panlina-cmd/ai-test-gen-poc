@@ -1,0 +1,46 @@
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.intuit.karate.Results;
+import com.intuit.karate.junit5.Karate;
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+class ServiceTest {
+  @Test
+  void testFromEnvVar() throws JsonProcessingException {
+    List<String> tagsFilter = new ArrayList<>();
+    tagsFilter.add("~@ignore");
+    if (System.getenv("KARATE_ENV") != null && System.getenv("KARATE_ENV").equals("pr-test"))  {
+      tagsFilter.add("~@ignoreAtPRTest");
+    }
+
+    // Support explicit tag from system property (e.g., -Dkarate.tag=@ai-generated)
+    String explicitTag = System.getProperty("karate.tag");
+    if (explicitTag != null && !explicitTag.isBlank()) {
+      tagsFilter.add(explicitTag);
+    } else {
+      // Legacy: use SERVICE env var (truncates on '-' for backward compat)
+      String runByTag = System.getenv("SERVICE");
+      if (runByTag != null) {
+        if (runByTag.contains("-")) {
+          runByTag = runByTag.substring(0, runByTag.indexOf("-"));
+        }
+        if (!runByTag.equals("your test tag")) {
+          tagsFilter.add(runByTag);
+        }
+      }
+    }
+
+    Results results = new Karate()
+        .path("classpath:.")
+        .tags(tagsFilter)
+        .backupReportDir(false)
+        .outputCucumberJson(true)
+        .parallel(1);
+
+    assertEquals(0, results.getFailCount(), results.getErrorMessages());
+  }
+}
