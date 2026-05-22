@@ -42,22 +42,11 @@ log = logging.getLogger(__name__)
 # ─────────────────────────── command vocabulary ───────────────────────────
 
 COMMAND_NAMES = (
-    "extract",
-    "analyze",
-    "retry",
-    "clarify",
-    "edit",
-    "confirm",
+    "genspec",
     "refine",
-    "finalize",
     "status",
     "help",
     "reset",
-    "genrules",
-    "genspec",
-    "regression",
-    "replay",
-    "agent",
 )
 
 # Anything we don't recognise (or messages that aren't @-mentions of us)
@@ -631,32 +620,21 @@ def format_status_reply(result: dict[str, Any]) -> str:
 HELP_TEXT = (
     "🤖 **AI Test Gen — commands**\n"
     "\n"
-    "**── PRD → Karate tests workflow ──**\n"
-    "- `@testgen extract <Lark URL> [--pr <num>]` — start a new run; pull ACs from the PRD\n"
-    "- `@testgen retry` — re-run AC extraction\n"
-    "- `@testgen clarify <instruction>` — modify ACs using natural language\n"
-    "- `@testgen confirm` — generate Karate tests, open Draft PR\n"
-    "- `@testgen refine <feedback>` — apply reviewer feedback to the PR\n"
-    "- `@testgen finalize` — convert Draft PR to Ready for review\n"
-    "- `@testgen status` — show the current state\n"
-    "- `@testgen reset` — abandon the current run\n"
+    "**── Generate Service Tests ──**\n"
+    "- `@testgen genspec --prd <Lark URL>` — generate tests from PRD\n"
+    "- `@testgen genspec --prd <URL> --design <URL>` — PRD + tech design\n"
+    "- `@testgen genspec --prd <URL> --design <URL> --pr <URL>` — all sources\n"
+    "- `@testgen genspec <free text>` — generate from description\n"
     "\n"
-    "**── YAML Spec generation (design doc §5/§8) ──**\n"
-    "- `@testgen genspec <Lark PRD URL>` — generate feature test YAML spec "
-    "(verify_requirement + regression + boundary scenarios)\n"
-    "- `@testgen regression [endpoint]` — generate regression YAML spec "
-    "(replay + snapshot assertions from recorded traffic)\n"
-    "- `@testgen regression --full [--api <filter>]` — AI-powered full regression "
-    "(analyzes real seeds, generates comprehensive test scenarios via LLM)\n"
-    "- `@testgen regression --full --pr` — same as above + creates PR in fpr-fprtckt\n"
-    "- `@testgen genrules <CURRENCY>` — generate NC pricing rules test cases\n"
+    "**── Iterate ──**\n"
+    "- `@testgen refine <feedback>` — regenerate with feedback, update PR\n"
+    "- `@testgen status` — show current run state\n"
+    "- `@testgen reset` — abandon current run\n"
     "\n"
-    "**── Other ──**\n"
-    "- `@testgen analyze` — scan codebase for API coverage gaps\n"
-    "- `@testgen help` — this message\n"
+    "**Flow:** genspec → auto-creates Draft PR → refine (repeat) → merge\n"
     "\n"
-    "Each thread holds at most one active run (extract→finalize workflow).\n"
-    "genspec / regression / genrules are one-shot — no active run needed."
+    "Runs the 6-agent LangGraph pipeline:\n"
+    "Planner → Context → Generator → Reviewer → Karate → PR"
 )
 
 
@@ -739,178 +717,42 @@ def dispatch(
         if command.name == "help":
             return Reply(text=format_help_reply())
 
-        if command.name == "analyze":
-            result = service._analyze_code(domain_context)
-            return Reply(text=format_analyze_reply(result))
-
-        if command.name == "extract":
-            raw_arg = command.args[0] if command.args else ""
-            url, pr_number, repo = _parse_extract_args(raw_arg)
-            if not url:
-                return Reply(
-                    text=(
-                        "❌ Missing URL. Use `@testgen extract <Lark URL> "
-                        "[--pr <number> | --pr <owner/repo#number>]`."
-                    ),
-                    is_error=True,
-                )
-            # Auto-reset existing run in this thread so user doesn't have to manually reset
-            if thread_id:
-                existing = store.find_active_run_by_thread(thread_id)
-                if existing is not None:
-                    log.info("auto-resetting run %s for new extract in thread %s", existing.run_id, thread_id)
-                    service._cancel_run(store, existing.run_id)
-            result = service._create_run(
-                store, domain_context,
-                lark_doc_url=url, thread_id=thread_id,
-                requester=sender_open_id,
-                pr_number=pr_number, repo=repo,
-            )
-            return format_extract_reply(result)
-
-        if command.name == "genrules":
-            raw_arg = command.args[0] if command.args else ""
-            result = service._generate_rules_tests(
-                store, domain_context, currency=raw_arg, thread_id=thread_id,
-            )
-            return Reply(text=result["reply_text"], run_id=result.get("run_id"))
-
         if command.name == "genspec":
-            # genspec <Lark URL> [--pr <diff_text>]
-            raw_arg = command.args[0] if command.args else ""
-            if not raw_arg:
-                return Reply(
-                    text="Usage: `@testgen genspec <Lark PRD URL>`\n"
-                         "Generates a YAML test spec from the PRD.",
-                    is_error=True,
-                )
-            url, _, _ = _parse_extract_args(raw_arg)
-            if not url:
-                url = raw_arg.strip()
-            result = service._generate_feature_spec(
-                store, domain_context, lark_doc_url=url, thread_id=thread_id,
-            )
-            return Reply(text=result["reply_text"])
-
-        if command.name == "regression":
-            # regression [--api <filter>] [--full] [--pr]
-            # --full: uses real seeds + LLM to generate comprehensive regression spec
-            # --pr: also creates a PR in fpr-fprtckt with the generated spec
-            # Without --full: uses the old rule-based spec generator
-            raw_arg = command.args[0] if command.args else ""
-
-            use_full = "--full" in raw_arg
-            create_pr = "--pr" in raw_arg
-            raw_arg_clean = raw_arg.replace("--full", "").replace("--pr", "").strip()
-
-            # Parse --api flag
-            api_filter = ""
-            if "--api" in raw_arg_clean:
-                parts = re.split(r'--api\s+', raw_arg_clean)
-                if len(parts) > 1:
-                    api_filter = parts[1].strip()
-            else:
-                api_filter = raw_arg_clean
-
-            if use_full:
-                from tools.test_gen.replay.full_regression import run_full_regression
-                try:
-                    report = run_full_regression(
-                        api_filter=api_filter if api_filter else None,
-                        create_pr=create_pr,
-                    )
-                    if len(report) > 3500:
-                        summary = report[:3500] + "\n\n... (truncated, full report saved to /tmp/full-regression-spec.md)"
-                    else:
-                        summary = report
-                    return Reply(text=summary)
-                except Exception as e:
-                    return Reply(text=f"❌ **Full Regression Failed**\n```\n{e}\n```")
-            else:
-                result = service._generate_regression_spec(
-                    store, domain_context,
-                    endpoint_filter=api_filter,
-                    thread_id=thread_id,
-                )
-                return Reply(text=result["reply_text"])
-
-        if command.name == "replay":
-            # replay --pr <pr_url_or_context> [--api <endpoint_filter>]
-            # Runs the seed replay regression pipeline
-            raw_arg = command.args[0] if command.args else ""
-            from tools.test_gen.replay.regression_pipeline import run_regression_pipeline
-
-            # Parse flags: --pr and --api
-            pr_context = ""
-            api_filter = ""
-            parts = re.split(r'--(pr|api)\s+', raw_arg)
-            for i in range(1, len(parts) - 1, 2):
-                flag, value = parts[i], parts[i + 1].strip()
-                if flag == "pr":
-                    pr_context = value
-                elif flag == "api":
-                    api_filter = value
-
-            try:
-                report = run_regression_pipeline(
-                    pr_context=pr_context if pr_context else None,
-                    api_filter=api_filter if api_filter else None,
-                )
-                # Truncate if too long for Lark message
-                if len(report) > 3500:
-                    summary = report[:3500] + "\n\n... (truncated, full report in CI)"
-                else:
-                    summary = report
-                return Reply(text=summary)
-            except Exception as e:
-                return Reply(text=f"❌ **Replay Pipeline Failed**\n```\n{e}\n```")
-
-        if command.name == "agent":
-            # agent supports multiple input sources:
-            #   @testgen agent --prd <url/text> --design <url/text> --pr <url/text>
-            #   @testgen agent <free text>
+            # genspec supports multiple input sources:
+            #   @testgen genspec --prd <url/text> --design <url/text> --pr <url/text>
+            #   @testgen genspec <free text or single URL>
             raw_arg = " ".join(command.args) if command.args else ""
             if not raw_arg:
                 return Reply(
                     text=(
                         "Usage:\n"
-                        "• `@testgen agent <free text description>`\n"
-                        "• `@testgen agent --prd <PRD URL or text>`\n"
-                        "• `@testgen agent --pr <PR URL or description>`\n"
-                        "• `@testgen agent --design <Tech Design URL or text>`\n\n"
-                        "可组合多个来源:\n"
-                        "• `@testgen agent --prd <PRD> --design <Tech Design> --pr <PR>`\n\n"
-                        "Runs the 6-agent LangGraph pipeline:\n"
-                        "Planner → Context → Generator → Reviewer → Executor → Quality Gate"
+                        "• `@testgen genspec --prd <PRD URL>`\n"
+                        "• `@testgen genspec --prd <URL> --design <URL>`\n"
+                        "• `@testgen genspec --prd <URL> --design <URL> --pr <URL>`\n"
+                        "• `@testgen genspec <free text description>`\n\n"
+                        "Runs the 6-agent LangGraph pipeline → auto-creates PR with Karate tests."
                     ),
                     is_error=True,
                 )
             
             # Parse multiple --flags from raw_arg
             sources = {}
-            # Split on --(flag) boundaries — works even without space before --
             flags = re.split(r'--(prd|pr|design|tech|context)\s+', raw_arg)
-            # flags = ['', 'prd', 'value1', 'design', 'value2', ...]
-            # First element is anything before the first flag (usually empty)
             
             if len(flags) >= 3:
-                # Skip the first element (pre-flag text, usually empty)
                 i = 1
                 while i < len(flags) - 1:
                     key = flags[i]
                     value = flags[i + 1].strip()
-                    # Normalize --tech to --design
                     normalized_key = "design" if key == "tech" else key
                     sources[normalized_key] = value
                     i += 2
-                # If there was text before the first flag, add as context
                 if flags[0].strip():
                     sources["text"] = flags[0].strip()
             else:
-                # No flags matched — treat entire input as free text
                 sources["text"] = raw_arg.strip()
             
-            # Determine trigger type (priority: pr > prd > design > text)
+            # Determine trigger type
             if "pr" in sources:
                 trigger_type = "pr"
             elif "prd" in sources:
@@ -918,7 +760,7 @@ def dispatch(
             else:
                 trigger_type = "genspec"
             
-            # Build combined input text with clear section markers
+            # Build combined input text
             input_parts = []
             if "prd" in sources:
                 input_parts.append(f"[PRD]\n{sources['prd']}")
@@ -933,7 +775,7 @@ def dispatch(
             
             input_text = "\n\n---\n\n".join(input_parts)
 
-            # Run pipeline async with progress updates
+            # Run pipeline async with progress updates + auto PR creation
             from .agents.bot_integration import run_agent_pipeline_async
             im_client = _im_client()
 
@@ -943,13 +785,13 @@ def dispatch(
                 chat_id=chat_id,
                 message_id=message_id,
                 im_client=im_client,
+                thread_id=thread_id,
             )
             
-            # Build launch summary
             source_labels = [f"`--{k}`: {v[:60]}..." for k, v in sources.items()]
             return Reply(
                 text=(
-                    "🤖 **Agent Pipeline Launched**\n\n"
+                    "🤖 **Pipeline Launched** → will auto-create PR\n\n"
                     f"Mode: `{trigger_type}`\n"
                     f"Sources ({len(sources)}):\n"
                     + "\n".join(f"  • {lbl}" for lbl in source_labels) + "\n\n"
@@ -957,104 +799,75 @@ def dispatch(
                 )
             )
 
-        # Every other command needs an active run for this thread.
-        # In regular groups, thread replies may have root_id instead of
-        # thread_id; both extract and confirm see thread_id=chat_id.
-        # Also try chat_id as fallback for thread lookup.
-        if thread_id:
-            run = store.find_active_run_by_thread(thread_id)
-        if run is None and chat_id and chat_id != thread_id:
-            run = store.find_active_run_by_thread(chat_id)
-        # Last resort: match by sender — handles the case where user sends
-        # a follow-up as a new top-level message instead of replying in-thread.
-        if run is None and sender_open_id:
-            run = store.find_active_run_by_requester(sender_open_id, chat_id)
-            if run:
-                log.info(
-                    "matched run %s via sender fallback (sender=%s, thread_id=%s)",
-                    run.run_id, sender_open_id, thread_id,
-                )
-        if run is None and command.name != "unknown":
-            log.info(
-                "no active run found for thread_id=%s chat_id=%s sender=%s",
-                thread_id, chat_id, sender_open_id,
-            )
-            return Reply(
-                text=(
-                    "❌ No active run in this thread. "
-                    "Start one with `@testgen extract <Lark URL>`."
-                ),
-                is_error=True,
-            )
-
-        if command.name == "retry":
-            result = service._retry_run(store, domain_context, run.run_id)
-            return format_extract_reply(result)
-
-        if command.name == "clarify":
-            pm_text = command.args[0] if command.args else ""
-            if not pm_text:
-                return Reply(
-                    text="❌ Usage: `@testgen clarify <instruction>`\n"
-                         "Example: `@testgen clarify 加一个边界场景：金额为0时应返回400`",
-                    is_error=True,
-                )
-            result = service._clarify_acs(store, domain_context, run.run_id, pm_text=pm_text)
-            return Reply(text=format_clarify_reply(result), run_id=result.get("run_id"))
-
-        if command.name == "edit":
-            raw_arg = command.args[0] if command.args else ""
-            # Parse "AC2 new description" → ac_id="AC2", description="new description"
-            edit_parts = raw_arg.split(maxsplit=1)
-            ac_id = edit_parts[0].upper() if edit_parts else ""
-            description = edit_parts[1].strip() if len(edit_parts) > 1 else ""
-            if not ac_id or not description:
-                return Reply(
-                    text="❌ Usage: `@testgen edit AC<N> <new description>`\n"
-                         "Example: `@testgen edit AC2 The system should return 400 for invalid input`",
-                    is_error=True,
-                )
-            result = service._edit_ac(store, run.run_id, ac_id=ac_id, description=description)
-            return Reply(text=format_edit_reply(result), run_id=result.get("run_id"))
-
-        if command.name == "confirm":
-            result = service._confirm_run(store, domain_context, run.run_id)
-            return Reply(text=format_confirm_reply(result), run_id=result.get("run_id"))
-
         if command.name == "refine":
             feedback = command.args[0] if command.args else ""
             if not feedback:
                 return Reply(
-                    text="❌ Missing feedback. Use `@testgen refine <what to change>`.",
+                    text="❌ Usage: `@testgen refine <feedback>`\n"
+                         "Example: `@testgen refine 不要测试金额精确值，用范围断言`",
                     is_error=True,
                 )
-            result = service._refine_run(
-                store, domain_context, run.run_id,
-                feedback_text=feedback,
+            
+            # Check for active genspec run in this thread
+            from .agents.bot_integration import get_active_run, refine_and_update_pr
+            active_run = get_active_run(thread_id) if thread_id else None
+            if not active_run and chat_id:
+                active_run = get_active_run(chat_id)
+            
+            if not active_run:
+                return Reply(
+                    text="❌ No active genspec run in this thread.\n"
+                         "Use `@testgen genspec` first.",
+                    is_error=True,
+                )
+            
+            im_client = _im_client()
+            refine_and_update_pr(
+                thread_id=thread_id or chat_id,
+                feedback=feedback,
+                chat_id=chat_id,
+                message_id=message_id,
+                im_client=im_client,
             )
-            return Reply(text=format_refine_reply(result), run_id=result.get("run_id"))
-
-        if command.name == "finalize":
-            result = service._finalize_run(store, domain_context, run.run_id)
-            return Reply(text=format_finalize_reply(result), run_id=result.get("run_id"))
+            return Reply(text="🔄 **Refining...** will update the PR when done.")
 
         if command.name == "status":
-            result = service._get_run(store, run.run_id)
-            return Reply(text=format_status_reply(result), run_id=result.get("run_id"))
+            from .agents.bot_integration import get_active_run
+            active_run = get_active_run(thread_id) if thread_id else None
+            if not active_run and chat_id:
+                active_run = get_active_run(chat_id)
+            if active_run:
+                return Reply(
+                    text=(
+                        f"📋 **Current Run**\n"
+                        f"- PR: {active_run.get('pr_url', 'N/A')}\n"
+                        f"- Branch: `{active_run.get('branch_name', 'N/A')}`\n"
+                        f"- Files: {len(active_run.get('files', []))}\n"
+                        f"- Use `/refine <feedback>` to iterate"
+                    )
+                )
+            else:
+                return Reply(text="No active run in this thread. Use `genspec` to start.")
 
         if command.name == "reset":
-            result = service._cancel_run(store, run.run_id)
-            return Reply(text=format_reset_reply(result), run_id=result.get("run_id"))
+            from .agents.bot_integration import _active_runs
+            removed = False
+            for key in [thread_id, chat_id]:
+                if key and key in _active_runs:
+                    del _active_runs[key]
+                    removed = True
+            if removed:
+                return Reply(text="♻️ **Run reset.** Start a new one with `@testgen genspec`.")
+            return Reply(text="No active run to reset.")
 
-        # command.name == "unknown" or anything else
+        # Unknown command
         return Reply(text=format_unknown_reply(command.raw_text), is_error=True)
 
-    except service.APIError as exc:
-        run_id = run.run_id if run is not None else None
+    except Exception as exc:
+        log.exception("Dispatch error: %s", exc)
         return Reply(
-            text=format_error_reply(exc.code, exc.message, run_id=run_id),
+            text=f"❌ Error: {str(exc)[:300]}",
             is_error=True,
-            run_id=run_id,
         )
 
 

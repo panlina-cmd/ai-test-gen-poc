@@ -1,22 +1,32 @@
 """Lark Bot integration for LangGraph pipeline.
 
-Provides the `agent` command that runs the multi-agent pipeline
-with real-time progress updates sent back to Lark.
+Provides the `genspec` command that runs the multi-agent pipeline
+with real-time progress updates sent back to Lark, then auto-creates
+a PR in fpr-fprtckt with the generated Karate tests.
 
 Usage in Lark chat:
-    @testgen agent <PR summary or PRD text>
-    @testgen agent --pr <github_pr_url>
-    @testgen agent --prd <lark_doc_url>
+    @testgen genspec --prd <lark_doc_url>
+    @testgen genspec --prd <url> --design <url>
+    @testgen genspec --prd <url> --design <url> --pr <url>
+    @testgen genspec <free text description>
 """
 from __future__ import annotations
 
 import json
 import logging
+import shutil
+import subprocess
+import tempfile
 import threading
 import time
+from datetime import datetime
+from pathlib import Path
 from typing import Any, Optional
 
 log = logging.getLogger(__name__)
+
+# Store active genspec runs keyed by thread_id for refine support
+_active_runs: dict[str, dict] = {}
 
 
 def run_agent_pipeline_async(
@@ -26,11 +36,14 @@ def run_agent_pipeline_async(
     chat_id: str,
     message_id: str,
     im_client: Any,
+    thread_id: str = "",
 ) -> None:
     """Run the LangGraph pipeline in a background thread with Lark progress updates.
     
-    Each agent node completion sends a progress message to the Lark chat.
-    Final result (YAML spec) is sent as a card.
+    After generating the YAML spec, automatically:
+    1. Converts spec to Karate .feature + JSON data files
+    2. Creates a new PR in fpr-fprtckt with the generated tests
+    3. Stores run state for later `refine` commands
     """
     thread = threading.Thread(
         target=_run_pipeline_with_progress,
@@ -39,6 +52,7 @@ def run_agent_pipeline_async(
             "chat_id": chat_id,
             "message_id": message_id,
             "im_client": im_client,
+            "thread_id": thread_id,
         },
         daemon=True,
     )
@@ -52,13 +66,21 @@ def _run_pipeline_with_progress(
     chat_id: str,
     message_id: str,
     im_client: Any,
+    thread_id: str = "",
 ) -> None:
-    """Internal: run pipeline and push progress to Lark."""
+    """Internal: run pipeline, convert to Karate, create PR."""
     try:
         from .pipeline import build_pipeline, PipelineState
         
         # Pre-process input: fetch Lark doc URLs and replace with actual content
         resolved_input = _resolve_lark_urls(input_text)
+        
+        # Inject seed traffic for better assertion quality
+        from ..flow_a.orchestrator import _load_seed_traffic
+        project_root = Path(__file__).resolve().parents[3]
+        seeds_text = _load_seed_traffic(resolved_input, {}, project_root)
+        if seeds_text:
+            resolved_input += f"\n\n## Seed Traffic (real recorded responses)\n{seeds_text}"
         
         graph = build_pipeline()
         app = graph.compile()
@@ -71,15 +93,13 @@ def _run_pipeline_with_progress(
             "progress": [],
         }
         
-        # All messages reply to the user's original message → forms a Lark thread
         _send_progress(im_client, chat_id, message_id,
                        "🚀 **Pipeline Started**\n"
                        f"Trigger: `{trigger_type}`\n"
                        f"Input: {input_text[:200]}...")
         
-        # Stream execution — each node emits an event
+        # Stream execution
         start_time = time.time()
-        last_progress_count = 0
         final_state = initial_state.copy()
         
         for event in app.stream(initial_state):
@@ -87,41 +107,86 @@ def _run_pipeline_with_progress(
             node_output = event[node_name]
             final_state.update(node_output)
             
-            # Send new progress messages inside thread
             progress = node_output.get("progress", [])
             if progress:
-                # Only send the latest message from this node
                 latest = progress[-1] if progress else None
                 if latest:
                     _send_progress(im_client, chat_id, message_id, latest)
         
         elapsed = time.time() - start_time
         
-        # Send final result
         spec_yaml = final_state.get("spec_yaml", "")
-        quality_verdict = final_state.get("quality_verdict", "N/A")
-        coverage = final_state.get("coverage_score", 0)
-        confidence = final_state.get("confidence_score", 0)
         review_round = final_state.get("review_round", 0)
         review_score = final_state.get("review_score", 0)
         
-        # Build summary card
-        summary = (
-            f"## ✨ Pipeline Complete ({elapsed:.0f}s)\n\n"
-            f"| Metric | Value |\n"
-            f"|--------|-------|\n"
-            f"| Quality Gate | **{quality_verdict}** |\n"
-            f"| Coverage | {coverage}% |\n"
-            f"| Confidence | {confidence}% |\n"
-            f"| Review Rounds | {review_round} (score: {review_score}) |\n"
-            f"| Spec Size | {len(spec_yaml)} chars |\n\n"
+        if not spec_yaml:
+            _send_progress(im_client, chat_id, message_id,
+                           "❌ Pipeline produced no spec. Check logs.")
+            return
+        
+        # Convert spec to Karate .feature + data files
+        _send_progress(im_client, chat_id, message_id,
+                       "🔄 Converting spec to Karate tests...")
+        
+        import yaml
+        spec_dict = yaml.safe_load(spec_yaml) or {}
+        
+        from ..flow_a.spec_to_karate import convert_spec_to_karate
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        karate_result = convert_spec_to_karate(spec_dict, pr_number=0)
+        
+        feature_file = karate_result["feature_file"]
+        data_files = karate_result["data_files"]
+        
+        # Rewrite paths: pr-0 → genspec-{timestamp}
+        def _rewrite_path(path: str) -> str:
+            return path.replace("/pr-0/", f"/genspec-{timestamp}/")
+        
+        feature_file["path"] = _rewrite_path(feature_file["path"])
+        for df in data_files:
+            df["path"] = _rewrite_path(df["path"])
+        
+        all_files = [feature_file] + data_files
+        
+        # Create PR in fpr-fprtckt
+        _send_progress(im_client, chat_id, message_id,
+                       f"📝 Creating PR with {len(all_files)} files...")
+        
+        pr_url = _create_test_pr(
+            files=all_files,
+            spec_yaml=spec_yaml,
+            timestamp=timestamp,
+            trigger_type=trigger_type,
+            input_summary=input_text[:200],
         )
         
-        # Send summary and spec in same thread
-        _send_progress(im_client, chat_id, message_id, summary)
+        # Store run state for refine
+        run_state = {
+            "spec_yaml": spec_yaml,
+            "pr_url": pr_url,
+            "branch_name": f"ai-test-gen/genspec-{timestamp}",
+            "timestamp": timestamp,
+            "input_text": input_text,
+            "trigger_type": trigger_type,
+            "files": all_files,
+        }
+        if thread_id:
+            _active_runs[thread_id] = run_state
         
-        # Send YAML spec in chunks
-        _send_spec_chunks(im_client, chat_id, message_id, spec_yaml)
+        # Send final summary
+        summary = (
+            f"## ✅ Tests Generated & PR Created ({elapsed:.0f}s)\n\n"
+            f"| Metric | Value |\n"
+            f"|--------|-------|\n"
+            f"| Review Rounds | {review_round} (score: {review_score}) |\n"
+            f"| Feature file | `{feature_file['path']}` |\n"
+            f"| Data files | {len(data_files)} |\n"
+            f"| PR | {pr_url} |\n\n"
+            f"**Actions:**\n"
+            f"- `/refine <feedback>` — regenerate with your feedback and update PR\n"
+            f"- Review and merge the PR when ready"
+        )
+        _send_progress(im_client, chat_id, message_id, summary)
         
     except Exception as exc:
         log.exception("Pipeline failed: %s", exc)
@@ -129,6 +194,277 @@ def _run_pipeline_with_progress(
             im_client, chat_id, message_id,
             f"❌ **Pipeline Failed**\n\n```\n{str(exc)[:500]}\n```",
         )
+
+
+def refine_and_update_pr(
+    thread_id: str,
+    feedback: str,
+    *,
+    chat_id: str,
+    message_id: str,
+    im_client: Any,
+) -> None:
+    """Re-run pipeline with feedback and update the existing PR."""
+    thread = threading.Thread(
+        target=_refine_pipeline,
+        args=(thread_id, feedback),
+        kwargs={
+            "chat_id": chat_id,
+            "message_id": message_id,
+            "im_client": im_client,
+        },
+        daemon=True,
+    )
+    thread.start()
+
+
+def _refine_pipeline(
+    thread_id: str,
+    feedback: str,
+    *,
+    chat_id: str,
+    message_id: str,
+    im_client: Any,
+) -> None:
+    """Internal: re-run with feedback, update existing PR branch."""
+    run_state = _active_runs.get(thread_id)
+    if not run_state:
+        _send_progress(im_client, chat_id, message_id,
+                       "❌ No active genspec run in this thread. Use `genspec` first.")
+        return
+    
+    try:
+        from .pipeline import build_pipeline, PipelineState
+        
+        # Build refined input
+        original_input = run_state["input_text"]
+        prev_spec = run_state["spec_yaml"]
+        resolved_input = _resolve_lark_urls(original_input)
+        
+        # Inject seed traffic
+        from ..flow_a.orchestrator import _load_seed_traffic
+        project_root = Path(__file__).resolve().parents[3]
+        seeds_text = _load_seed_traffic(resolved_input, {}, project_root)
+        
+        refine_input = (
+            f"## Refinement Request\n\n"
+            f"The previous spec needs improvement based on feedback.\n\n"
+            f"### Feedback\n{feedback}\n\n"
+            f"### Previous Spec\n```yaml\n{prev_spec}\n```\n\n"
+            f"### Original Input\n{resolved_input}\n"
+        )
+        if seeds_text:
+            refine_input += f"\n\n## Seed Traffic\n{seeds_text}"
+        
+        _send_progress(im_client, chat_id, message_id,
+                       f"🔄 **Refining** with feedback:\n> {feedback[:200]}")
+        
+        graph = build_pipeline()
+        app = graph.compile()
+        
+        initial_state: PipelineState = {
+            "trigger_type": run_state["trigger_type"],
+            "input_text": refine_input,
+            "review_round": 0,
+            "quality_gate_round": 0,
+            "progress": [],
+        }
+        
+        start_time = time.time()
+        final_state = initial_state.copy()
+        
+        for event in app.stream(initial_state):
+            node_name = list(event.keys())[0]
+            node_output = event[node_name]
+            final_state.update(node_output)
+            progress = node_output.get("progress", [])
+            if progress and progress[-1]:
+                _send_progress(im_client, chat_id, message_id, progress[-1])
+        
+        elapsed = time.time() - start_time
+        spec_yaml = final_state.get("spec_yaml", "")
+        
+        if not spec_yaml:
+            _send_progress(im_client, chat_id, message_id,
+                           "❌ Refinement produced no spec.")
+            return
+        
+        # Convert to Karate
+        import yaml
+        spec_dict = yaml.safe_load(spec_yaml) or {}
+        from ..flow_a.spec_to_karate import convert_spec_to_karate
+        
+        timestamp = run_state["timestamp"]
+        karate_result = convert_spec_to_karate(spec_dict, pr_number=0)
+        feature_file = karate_result["feature_file"]
+        data_files = karate_result["data_files"]
+        
+        def _rewrite_path(path: str) -> str:
+            return path.replace("/pr-0/", f"/genspec-{timestamp}/")
+        
+        feature_file["path"] = _rewrite_path(feature_file["path"])
+        for df in data_files:
+            df["path"] = _rewrite_path(df["path"])
+        
+        all_files = [feature_file] + data_files
+        
+        # Update existing PR branch (force push new files)
+        _send_progress(im_client, chat_id, message_id,
+                       "📝 Updating PR with refined tests...")
+        
+        branch_name = run_state["branch_name"]
+        _update_pr_branch(branch_name, all_files, spec_yaml, feedback)
+        
+        # Update run state
+        run_state["spec_yaml"] = spec_yaml
+        run_state["files"] = all_files
+        _active_runs[thread_id] = run_state
+        
+        summary = (
+            f"## ✅ PR Updated ({elapsed:.0f}s)\n\n"
+            f"| Metric | Value |\n"
+            f"|--------|-------|\n"
+            f"| Feature file | `{feature_file['path']}` |\n"
+            f"| Data files | {len(data_files)} |\n"
+            f"| PR | {run_state['pr_url']} |\n\n"
+            f"Continue with `/refine <feedback>` or merge when ready."
+        )
+        _send_progress(im_client, chat_id, message_id, summary)
+        
+    except Exception as exc:
+        log.exception("Refine failed: %s", exc)
+        _send_progress(im_client, chat_id, message_id,
+                       f"❌ **Refine Failed**\n\n```\n{str(exc)[:500]}\n```")
+
+
+def get_active_run(thread_id: str) -> Optional[dict]:
+    """Get active run state for a thread (used by lark_bot dispatch)."""
+    return _active_runs.get(thread_id)
+
+
+# ─────────────────────── PR Creation ───────────────────────
+
+
+REPO = "traveloka/fpr-fprtckt"
+
+
+def _create_test_pr(
+    files: list[dict],
+    spec_yaml: str,
+    timestamp: str,
+    trigger_type: str,
+    input_summary: str,
+) -> str:
+    """Create a new PR in fpr-fprtckt with generated Karate test files.
+    
+    Uses `gh` CLI to clone, commit, push, and create PR.
+    Returns the PR URL.
+    """
+    branch_name = f"ai-test-gen/genspec-{timestamp}"
+    
+    def run(cmd, cwd=None):
+        result = subprocess.run(
+            cmd, shell=True, capture_output=True, text=True, cwd=cwd, timeout=120,
+        )
+        if result.returncode != 0:
+            raise RuntimeError(f"Command failed: {cmd}\nstderr: {result.stderr[:500]}")
+        return result.stdout.strip()
+    
+    work_dir = tempfile.mkdtemp(prefix="genspec-pr-")
+    
+    try:
+        # Clone (shallow)
+        run(f"gh repo clone {REPO} {work_dir}/repo -- --depth=1")
+        repo_dir = f"{work_dir}/repo"
+        
+        # Create branch
+        run(f"git checkout -b {branch_name}", cwd=repo_dir)
+        
+        # Write all files
+        for f in files:
+            file_path = Path(repo_dir) / f["path"]
+            file_path.parent.mkdir(parents=True, exist_ok=True)
+            file_path.write_text(f["content"], encoding="utf-8")
+        
+        # Also write the spec.yaml for reference
+        spec_path = Path(repo_dir) / f"service-test/src/test/java/fprtckt/ai-generated/genspec-{timestamp}/spec.yaml"
+        spec_path.parent.mkdir(parents=True, exist_ok=True)
+        spec_path.write_text(spec_yaml, encoding="utf-8")
+        
+        # Commit
+        run("git add .", cwd=repo_dir)
+        commit_msg = (
+            f"feat(test): AI-generated service tests\n\n"
+            f"Generated by @testgen genspec ({trigger_type})\n"
+            f"Input: {input_summary}\n\n"
+            f"Co-authored-by: AI Test Gen Bot <bot@traveloka.com>"
+        )
+        run(f'git commit -m "{commit_msg}"', cwd=repo_dir)
+        
+        # Push
+        run(f"git push origin {branch_name}", cwd=repo_dir)
+        
+        # Create PR
+        file_list = "\n".join(f"- `{f['path']}`" for f in files)
+        pr_body = (
+            f"## 🤖 AI-Generated Service Tests\\n\\n"
+            f"**Trigger:** `{trigger_type}`\\n"
+            f"**Input:** {input_summary}\\n\\n"
+            f"**Files:**\\n{file_list}\\n\\n"
+            f"---\\n"
+            f"_Auto-generated by `@testgen genspec`. Use `/refine` in Lark to iterate._"
+        )
+        
+        pr_url = run(
+            f'gh pr create --repo {REPO} --base main --head {branch_name} '
+            f'--title "feat(test): AI-generated tests ({timestamp})" '
+            f'--body "{pr_body}" --draft',
+            cwd=repo_dir,
+        )
+        
+        return pr_url
+    finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
+
+
+def _update_pr_branch(branch_name: str, files: list[dict], spec_yaml: str, feedback: str) -> None:
+    """Force-push updated files to an existing PR branch."""
+    def run(cmd, cwd=None):
+        result = subprocess.run(
+            cmd, shell=True, capture_output=True, text=True, cwd=cwd, timeout=120,
+        )
+        if result.returncode != 0:
+            raise RuntimeError(f"Command failed: {cmd}\nstderr: {result.stderr[:500]}")
+        return result.stdout.strip()
+    
+    work_dir = tempfile.mkdtemp(prefix="genspec-refine-")
+    
+    try:
+        run(f"gh repo clone {REPO} {work_dir}/repo -- --depth=1 --branch {branch_name}")
+        repo_dir = f"{work_dir}/repo"
+        
+        # Remove old ai-generated files and write new ones
+        import glob as glob_mod
+        for old_file in glob_mod.glob(f"{repo_dir}/service-test/src/test/java/fprtckt/ai-generated/**/*", recursive=True):
+            if Path(old_file).is_file():
+                Path(old_file).unlink()
+        
+        for f in files:
+            file_path = Path(repo_dir) / f["path"]
+            file_path.parent.mkdir(parents=True, exist_ok=True)
+            file_path.write_text(f["content"], encoding="utf-8")
+        
+        # Write updated spec
+        timestamp = branch_name.split("genspec-")[-1]
+        spec_path = Path(repo_dir) / f"service-test/src/test/java/fprtckt/ai-generated/genspec-{timestamp}/spec.yaml"
+        spec_path.parent.mkdir(parents=True, exist_ok=True)
+        spec_path.write_text(spec_yaml, encoding="utf-8")
+        
+        run("git add -A", cwd=repo_dir)
+        run(f'git commit -m "refine: {feedback[:80]}"', cwd=repo_dir)
+        run(f"git push origin {branch_name}", cwd=repo_dir)
+    finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
 
 
 def _resolve_lark_urls(input_text: str) -> str:
