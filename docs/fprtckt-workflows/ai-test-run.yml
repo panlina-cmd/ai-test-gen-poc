@@ -24,7 +24,8 @@ jobs:
   run-ai-tests:
     runs-on: ubuntu-latest
     # Skip if commit was made by the AI bot (prevent self-trigger loops)
-    if: "!contains(github.event.head_commit.message, '[AI Test Gen]')"
+    # For workflow_dispatch: head_commit is null, so default to empty string
+    if: "!contains(github.event.head_commit.message || '', '[AI Test Gen]')"
     permissions:
       contents: read
       checks: write
@@ -59,15 +60,13 @@ jobs:
         env:
           KARATE_ENV: stg
         run: |
-          # Use -Dkarate.tag system property (requires ServiceTest.java patch, see below)
-          # Fallback: set SERVICE env var without hyphen for existing runner
-          export SERVICE="@aiGenerated"
+          set -o pipefail
           EXIT_CODE=0
           ./gradlew test \
             -Dkarate.env=stg \
             -Dkarate.tag="@ai-generated" \
             --no-daemon \
-            --info 2>&1 | tee gradle-output.txt || EXIT_CODE=$?
+            --info 2>&1 | tee gradle-output.txt || EXIT_CODE=${PIPESTATUS[0]:-$?}
           echo "exit_code=$EXIT_CODE" >> $GITHUB_OUTPUT
 
           # Check if AI test files exist but no results — likely a tagging/setup issue
@@ -115,16 +114,19 @@ jobs:
               passed = total - failed;
             }
 
-            // Determine conclusion — fail loudly if setup seems broken
+            // Determine conclusion — incorporate Gradle exit code
             let conclusion, title;
-            if (total === 0 && aiFiles > 0) {
-              // AI feature files exist but no tests ran — tagging/config issue
+            if (exitCode !== 0 && total === 0 && aiFiles > 0) {
+              // AI feature files exist but Gradle failed before producing results
               conclusion = 'failure';
-              title = `⚠️ AI tests found (${aiFiles} .feature files) but none executed — check @ai-generated tag setup`;
+              title = `⚠️ AI tests found (${aiFiles} .feature files) but Gradle failed (exit ${exitCode}) — check @ai-generated tag setup`;
+            } else if (exitCode !== 0 && total === 0) {
+              conclusion = 'failure';
+              title = `❌ Gradle failed with exit code ${exitCode} — no test results produced`;
             } else if (total === 0) {
               conclusion = 'neutral';
               title = '⚠️ No AI test scenarios found';
-            } else if (failed === 0) {
+            } else if (failed === 0 && exitCode === 0) {
               conclusion = 'success';
               title = `✅ AI Tests: ${passed}/${total} passed`;
             } else {
@@ -138,7 +140,9 @@ jobs:
               repo: context.repo.repo,
               name: 'AI Integration Test',
               head_sha: headSha,
+              status: 'completed',
               conclusion: conclusion,
+              completed_at: new Date().toISOString(),
               output: {
                 title: title,
                 summary: [
