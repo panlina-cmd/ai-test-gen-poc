@@ -129,6 +129,22 @@ def _mock_response(system_prompt: str, user_prompt: str) -> str:
         ])
     elif "regression test generator" in system_prompt.lower() or "supplementary" in system_prompt.lower():
         return MOCK_REGRESSION_SPEC
+    elif "failure analysis" in system_prompt.lower() or "classify" in system_prompt.lower():
+        # Extract scenario names from user prompt for realistic mock
+        import re
+        scenarios = re.findall(r'Scenario: (.*?)$', user_prompt, re.MULTILINE)
+        results = []
+        for name in scenarios[:10]:
+            results.append({
+                "scenario_name": name.strip(),
+                "classification": "test_bug",
+                "confidence": 92,
+                "reason": "Expected value appears to be hallucinated by AI — actual value is consistently different across all scenarios",
+                "suggestion": "Remove hardcoded expected values; use range assertions or capture actual baseline first",
+            })
+        if not results:
+            results = [{"scenario_name": "unknown", "classification": "test_bug", "confidence": 90, "reason": "Mock analysis", "suggestion": "Check expected values"}]
+        return json.dumps(results)
     elif "context" in system_prompt.lower():
         return '{"code_snippets": "// mock code", "seeds": [{"id": "seed_1", "endpoint": "POST /v2/calculate"}], "feature_controls": ["pricing.newAlgo.enabled"], "testable_requirements": ["calculate price", "apply promo"], "boundary_values": [], "error_scenarios": [], "call_chains": []}'
     elif "generator" in system_prompt.lower():

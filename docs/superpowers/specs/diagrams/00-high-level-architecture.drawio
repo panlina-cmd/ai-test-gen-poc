@@ -1,0 +1,203 @@
+<mxfile host="app.diagrams.net" modified="2026-05-22T08:23:00.000Z" agent="draw.io" version="24.0.0">
+  <diagram id="high-level-arch" name="High-Level Architecture - Both Flows">
+    <mxGraphModel dx="1800" dy="1200" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="1200" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <!-- ==================== TITLE ==================== -->
+        <mxCell id="title" value="AI-Driven Test Generation Platform — High-Level Architecture" style="text;html=1;align=center;verticalAlign=middle;resizable=0;points=[];autosize=1;strokeColor=none;fillColor=none;fontSize=20;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="350" y="10" width="600" height="40" as="geometry" />
+        </mxCell>
+
+        <!-- ==================== TRIGGER LAYER ==================== -->
+        <mxCell id="trigger-bg" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;arcSize=6;" vertex="1" parent="1">
+          <mxGeometry x="60" y="60" width="1140" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="trigger-title" value="Trigger Layer (fpr-fprtckt repo)" style="text;html=1;align=left;verticalAlign=middle;resizable=0;points=[];autosize=1;strokeColor=none;fillColor=none;fontSize=14;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="80" y="65" width="300" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="t1" value="PR push&#xa;(ai-test-trigger.yml)" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="90" y="100" width="200" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="t2" value="/approve-spec&#xa;comment" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="310" y="100" width="180" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="t3" value="Lark Bot&#xa;(@testgen)" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="510" y="100" width="160" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="t4" value="Cron&#xa;(scheduled)" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="690" y="100" width="160" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="t5" value="Manual&#xa;dispatch" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="870" y="100" width="160" height="50" as="geometry" />
+        </mxCell>
+
+        <!-- Arrow: Trigger → Planner -->
+        <mxCell id="arrow-trigger-planner" value="workflow_dispatch (Cross-Repo PAT)" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;fontSize=14;fontStyle=2;" edge="1" parent="1" source="trigger-bg" target="planner-bg">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- ==================== PLANNER ==================== -->
+        <mxCell id="planner-bg" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;arcSize=6;" vertex="1" parent="1">
+          <mxGeometry x="60" y="220" width="1140" height="80" as="geometry" />
+        </mxCell>
+        <mxCell id="planner-title" value="Planner Agent (ai-test-gen-poc repo — Gemini 2.5 Flash)" style="text;html=1;align=left;verticalAlign=middle;resizable=0;points=[];autosize=1;strokeColor=none;fillColor=none;fontSize=14;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="80" y="225" width="460" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="planner-desc" value="分析 PR title + diff + file list → 决定跑 Flow A / Flow B / Both" style="text;html=1;align=left;verticalAlign=middle;resizable=0;points=[];autosize=1;strokeColor=none;fillColor=none;fontSize=14;" vertex="1" parent="1">
+          <mxGeometry x="100" y="258" width="460" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="planner-rule1" value="新 feature → Flow A + B" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="1">
+          <mxGeometry x="650" y="245" width="220" height="40" as="geometry" />
+        </mxCell>
+        <mxCell id="planner-rule2" value="refactor/fix → Flow B only" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1">
+          <mxGeometry x="900" y="245" width="240" height="40" as="geometry" />
+        </mxCell>
+
+        <!-- ==================== SPLIT: TWO FLOWS ==================== -->
+        <mxCell id="arrow-planner-flowA" value="Flow A" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;fontSize=14;fontStyle=1;fontColor=#CC0000;" edge="1" parent="1" source="planner-bg" target="flowA-bg">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow-planner-flowB" value="Flow B" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;fontSize=14;fontStyle=1;fontColor=#006600;" edge="1" parent="1" source="planner-bg" target="flowB-bg">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- ==================== FLOW A ==================== -->
+        <mxCell id="flowA-bg" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;arcSize=4;opacity=30;" vertex="1" parent="1">
+          <mxGeometry x="60" y="350" width="540" height="530" as="geometry" />
+        </mxCell>
+        <mxCell id="flowA-title" value="Flow A: New Feature Test Generation" style="text;html=1;align=left;verticalAlign=middle;resizable=0;points=[];autosize=1;strokeColor=none;fillColor=none;fontSize=16;fontStyle=1;fontColor=#CC0000;" vertex="1" parent="1">
+          <mxGeometry x="80" y="355" width="350" height="30" as="geometry" />
+        </mxCell>
+
+        <mxCell id="fa1" value="Context Agent&#xa;收集 PR diff + code + seeds" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="130" y="400" width="270" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="fa2" value="Generator Agent (Gemini)&#xa;生成 YAML test spec" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="130" y="470" width="270" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="fa3" value="Reviewer Agent (≤3 rounds)&#xa;AI 质量检查" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="130" y="540" width="270" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="fa3-loop" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;exitX=1;exitY=0.5;entryX=1;entryY=0.5;dashed=1;fontColor=#999999;" edge="1" parent="1" source="fa3" target="fa2">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="450" y="565" />
+              <mxPoint x="450" y="495" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="fa4" value="spec_to_karate.py&#xa;YAML → .feature + request JSON" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1">
+          <mxGeometry x="130" y="610" width="270" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="fa5" value="Git Push → fpr-fprtckt PR branch" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1">
+          <mxGeometry x="130" y="680" width="270" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="fa6" value="fpr-fprtckt CI → Karate 执行 (ECS)" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
+          <mxGeometry x="130" y="750" width="270" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="fa7" value="📋 GitHub Check: &quot;AI Integration Test&quot;" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="1">
+          <mxGeometry x="130" y="820" width="270" height="50" as="geometry" />
+        </mxCell>
+
+        <!-- Flow A arrows -->
+        <mxCell id="fa-a1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;" edge="1" parent="1" source="fa1" target="fa2"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="fa-a2" style="edgeStyle=orthogonalEdgeStyle;rounded=1;" edge="1" parent="1" source="fa2" target="fa3"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="fa-a3" style="edgeStyle=orthogonalEdgeStyle;rounded=1;" edge="1" parent="1" source="fa3" target="fa4"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="fa-a4" style="edgeStyle=orthogonalEdgeStyle;rounded=1;" edge="1" parent="1" source="fa4" target="fa5"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="fa-a5" style="edgeStyle=orthogonalEdgeStyle;rounded=1;" edge="1" parent="1" source="fa5" target="fa6"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="fa-a6" style="edgeStyle=orthogonalEdgeStyle;rounded=1;" edge="1" parent="1" source="fa6" target="fa7"><mxGeometry relative="1" as="geometry" /></mxCell>
+
+        <!-- Flow A deposit -->
+        <mxCell id="fa-deposit" value="沉淀：Karate .feature&#xa;→ service-test/ (永久复跑)" style="text;html=1;align=left;verticalAlign=middle;resizable=0;points=[];autosize=1;strokeColor=none;fillColor=none;fontSize=14;fontStyle=2;fontColor=#CC0000;" vertex="1" parent="1">
+          <mxGeometry x="420" y="680" width="180" height="50" as="geometry" />
+        </mxCell>
+
+        <!-- ==================== FLOW B ==================== -->
+        <mxCell id="flowB-bg" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;arcSize=4;opacity=30;" vertex="1" parent="1">
+          <mxGeometry x="660" y="350" width="540" height="530" as="geometry" />
+        </mxCell>
+        <mxCell id="flowB-title" value="Flow B: Regression Replay" style="text;html=1;align=left;verticalAlign=middle;resizable=0;points=[];autosize=1;strokeColor=none;fillColor=none;fontSize=16;fontStyle=1;fontColor=#006600;" vertex="1" parent="1">
+          <mxGeometry x="680" y="355" width="260" height="30" as="geometry" />
+        </mxCell>
+
+        <mxCell id="fb1" value="Load All Seeds&#xa;(全量 6 endpoints)" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="740" y="400" width="260" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="fb2" value="Start Dual-Image Sandbox&#xa;old (main) + new (PR) + shared infra" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1">
+          <mxGeometry x="740" y="470" width="280" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="fb3" value="Replay All Seeds&#xa;same request → old &amp; new" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="740" y="540" width="260" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="fb4" value="Structural Diff&#xa;response_old vs response_new" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="740" y="610" width="260" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="fb5" value="AI Diff Classification (Gemini)&#xa;expected / regression / noise" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="1">
+          <mxGeometry x="740" y="680" width="280" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="fb6" value="📋 GitHub Check: &quot;Regression Replay&quot;&#xa;(blocking if regression found)" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="1">
+          <mxGeometry x="740" y="760" width="280" height="55" as="geometry" />
+        </mxCell>
+
+        <!-- Flow B arrows -->
+        <mxCell id="fb-a1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;" edge="1" parent="1" source="fb1" target="fb2"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="fb-a2" style="edgeStyle=orthogonalEdgeStyle;rounded=1;" edge="1" parent="1" source="fb2" target="fb3"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="fb-a3" style="edgeStyle=orthogonalEdgeStyle;rounded=1;" edge="1" parent="1" source="fb3" target="fb4"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="fb-a4" style="edgeStyle=orthogonalEdgeStyle;rounded=1;" edge="1" parent="1" source="fb4" target="fb5"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="fb-a5" style="edgeStyle=orthogonalEdgeStyle;rounded=1;" edge="1" parent="1" source="fb5" target="fb6"><mxGeometry relative="1" as="geometry" /></mxCell>
+
+        <!-- Flow B deposit -->
+        <mxCell id="fb-deposit" value="沉淀：Seeds + baseline&#xa;→ regression spec (每次全量重放)" style="text;html=1;align=left;verticalAlign=middle;resizable=0;points=[];autosize=1;strokeColor=none;fillColor=none;fontSize=14;fontStyle=2;fontColor=#006600;" vertex="1" parent="1">
+          <mxGeometry x="1040" y="680" width="180" height="50" as="geometry" />
+        </mxCell>
+
+        <!-- ==================== OUTPUT LAYER ==================== -->
+        <mxCell id="output-bg" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;arcSize=6;" vertex="1" parent="1">
+          <mxGeometry x="60" y="920" width="1140" height="90" as="geometry" />
+        </mxCell>
+        <mxCell id="output-title" value="Output Layer (写回 fpr-fprtckt PR)" style="text;html=1;align=left;verticalAlign=middle;resizable=0;points=[];autosize=1;strokeColor=none;fillColor=none;fontSize=14;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="80" y="925" width="300" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="o1" value="GitHub Check Run&#xa;(pass/fail card)" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="100" y="958" width="190" height="45" as="geometry" />
+        </mxCell>
+        <mxCell id="o2" value="PR Comment&#xa;(summary table)" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="310" y="958" width="180" height="45" as="geometry" />
+        </mxCell>
+        <mxCell id="o3" value="Lark Card&#xa;(notification)" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="510" y="958" width="160" height="45" as="geometry" />
+        </mxCell>
+        <mxCell id="o4" value="Karate Report&#xa;(S3 artifact)" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="690" y="958" width="170" height="45" as="geometry" />
+        </mxCell>
+        <mxCell id="o5" value="Auto PR&#xa;(service-test/)" style="rounded=1;whiteSpace=wrap;html=1;fontSize=14;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="880" y="958" width="170" height="45" as="geometry" />
+        </mxCell>
+
+        <!-- Arrows: Flows → Output -->
+        <mxCell id="arrow-fa-output" style="edgeStyle=orthogonalEdgeStyle;rounded=1;" edge="1" parent="1" source="fa7" target="output-bg">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="arrow-fb-output" style="edgeStyle=orthogonalEdgeStyle;rounded=1;" edge="1" parent="1" source="fb6" target="output-bg">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <!-- ==================== SIDE NOTES ==================== -->
+        <mxCell id="repo-note" value="Repos:&#xa;• fpr-fprtckt (被测服务)&#xa;• ai-test-gen-poc (AI Agent)&#xa;&#xa;跨 Repo 触发:&#xa;workflow_dispatch via PAT" style="text;html=1;align=left;verticalAlign=top;resizable=0;points=[];autosize=1;strokeColor=#666666;fillColor=#FFFFCC;fontSize=14;rounded=1;" vertex="1" parent="1">
+          <mxGeometry x="1240" y="60" width="220" height="120" as="geometry" />
+        </mxCell>
+
+        <mxCell id="infra-note" value="Shared Infra (Flow B):&#xa;• Postgres (只读规则)&#xa;• Redis (缓存, 可共享)&#xa;• Mongo (只读)&#xa;• WireMock (下游 stub)&#xa;• LocalStack" style="text;html=1;align=left;verticalAlign=top;resizable=0;points=[];autosize=1;strokeColor=#666666;fillColor=#FFFFCC;fontSize=14;rounded=1;" vertex="1" parent="1">
+          <mxGeometry x="1240" y="400" width="220" height="130" as="geometry" />
+        </mxCell>
+
+        <mxCell id="llm-note" value="LLM: Gemini 2.5 Flash&#xa;• Planner (routing)&#xa;• Generator (spec gen)&#xa;• Reviewer (quality)&#xa;• Classifier (diff triage)" style="text;html=1;align=left;verticalAlign=top;resizable=0;points=[];autosize=1;strokeColor=#666666;fillColor=#FFFFCC;fontSize=14;rounded=1;" vertex="1" parent="1">
+          <mxGeometry x="1240" y="600" width="220" height="120" as="geometry" />
+        </mxCell>
+
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

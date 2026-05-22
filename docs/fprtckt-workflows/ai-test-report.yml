@@ -1,17 +1,33 @@
 name: "AI Test Gen: Report Results"
-# Runs AFTER the existing CI Test completes.
-# Fetches the Karate report and extracts AI-generated test results,
-# then creates a dedicated "AI Integration Test" Check Run.
+# Reports AI-generated test results after CI Test completes.
+#
+# Triggers:
+# - workflow_run: automatic after CI Test (only works from default branch)
+# - workflow_dispatch: manual trigger for testing on any branch
 
 on:
   workflow_run:
     workflows: ["CI Test"]
     types: [completed]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "PR number to report on"
+        required: true
+        type: string
+      ci_conclusion:
+        description: "CI conclusion (success/failure)"
+        required: true
+        type: choice
+        options:
+          - success
+          - failure
 
 jobs:
   report-ai-results:
-    # Only run if CI Test succeeded or failed (not cancelled/skipped)
+    # For workflow_run: only run if CI Test succeeded or failed (not cancelled)
     if: >-
+      github.event_name == 'workflow_dispatch' ||
       github.event.workflow_run.conclusion == 'success' ||
       github.event.workflow_run.conclusion == 'failure'
     runs-on: ubuntu-latest
@@ -22,42 +38,57 @@ jobs:
       actions: read
 
     steps:
-      - name: Get PR info from triggering workflow
+      - name: Get PR info
         id: pr-info
         uses: actions/github-script@v7
         with:
           script: |
-            const run = context.payload.workflow_run;
-            const headSha = run.head_sha;
-            const branch = run.head_branch;
+            let prNumber, headSha, branch;
 
-            // Find the PR for this branch
-            const { data: prs } = await github.rest.pulls.list({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              head: `${context.repo.owner}:${branch}`,
-              state: 'open'
-            });
+            if (context.eventName === 'workflow_dispatch') {
+              // Manual trigger: use input PR number
+              prNumber = parseInt(context.payload.inputs.pr_number);
+              const { data: pr } = await github.rest.pulls.get({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                pull_number: prNumber
+              });
+              headSha = pr.head.sha;
+              branch = pr.head.ref;
+            } else {
+              // workflow_run trigger
+              const run = context.payload.workflow_run;
+              headSha = run.head_sha;
+              branch = run.head_branch;
 
-            if (prs.length === 0) {
-              core.info(`No open PR found for branch ${branch}, skipping`);
-              core.setOutput('has_pr', 'false');
-              return;
+              const { data: prs } = await github.rest.pulls.list({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                head: `${context.repo.owner}:${branch}`,
+                state: 'open'
+              });
+
+              if (prs.length === 0) {
+                core.info(`No open PR found for branch ${branch}, skipping`);
+                core.setOutput('has_pr', 'false');
+                return;
+              }
+              prNumber = prs[0].number;
             }
 
-            const pr = prs[0];
             core.setOutput('has_pr', 'true');
-            core.setOutput('pr_number', String(pr.number));
+            core.setOutput('pr_number', String(prNumber));
             core.setOutput('head_sha', headSha);
-            core.setOutput('run_id', String(run.id));
 
       - name: Check if AI test files exist in PR
         if: steps.pr-info.outputs.has_pr == 'true'
         id: check-ai-files
         uses: actions/github-script@v7
+        env:
+          PR_NUMBER: ${{ steps.pr-info.outputs.pr_number }}
         with:
           script: |
-            const prNumber = parseInt('${{ steps.pr-info.outputs.pr_number }}');
+            const prNumber = parseInt(process.env.PR_NUMBER);
             const { data: files } = await github.rest.pulls.listFiles({
               owner: context.repo.owner,
               repo: context.repo.repo,
@@ -73,24 +104,27 @@ jobs:
               core.info('No AI-generated test files in this PR, skipping');
             }
 
-      - name: Find Karate report URL from CI comments
+      - name: Find Karate report URL from PR comments
         if: steps.check-ai-files.outputs.has_ai_tests == 'true'
         id: find-report
         uses: actions/github-script@v7
+        env:
+          PR_NUMBER: ${{ steps.pr-info.outputs.pr_number }}
         with:
           script: |
-            const prNumber = parseInt('${{ steps.pr-info.outputs.pr_number }}');
+            const prNumber = parseInt(process.env.PR_NUMBER);
+            // Fetch comments in reverse order to find the latest report
             const { data: comments } = await github.rest.issues.listComments({
               owner: context.repo.owner,
               repo: context.repo.repo,
               issue_number: prNumber,
-              per_page: 30,
-              direction: 'desc'
+              per_page: 50
             });
 
             // Find the latest CI result comment with report URL
             let reportUrl = '';
-            for (const c of comments) {
+            for (let i = comments.length - 1; i >= 0; i--) {
+              const c = comments[i];
               const match = c.body.match(/\[Report\]\((https:\/\/tqs-test-report[^)]+)\)/);
               if (match) {
                 reportUrl = match[1];
@@ -101,9 +135,7 @@ jobs:
             if (reportUrl) {
               core.setOutput('report_url', reportUrl);
               core.setOutput('has_report', 'true');
-              // Derive tags URL
-              const tagsUrl = reportUrl.replace('karate-summary.html', 'karate-tags.html');
-              core.setOutput('tags_url', tagsUrl);
+              core.info(`Found report URL: ${reportUrl}`);
             } else {
               core.setOutput('has_report', 'false');
               core.info('No Karate report URL found in PR comments');
@@ -112,38 +144,43 @@ jobs:
       - name: Fetch and parse AI test results from Karate report
         if: steps.find-report.outputs.has_report == 'true'
         id: parse-results
+        env:
+          REPORT_URL: ${{ steps.find-report.outputs.report_url }}
         run: |
-          REPORT_URL="${{ steps.find-report.outputs.report_url }}"
           # Fetch the summary JSON (Karate outputs karate-summary-json.txt alongside HTML)
           JSON_URL=$(echo "$REPORT_URL" | sed 's/karate-summary.html/karate-summary-json.txt/')
 
           echo "Fetching: $JSON_URL"
           if curl -sf "$JSON_URL" -o /tmp/karate-summary.json 2>/dev/null; then
             echo "has_json=true" >> $GITHUB_OUTPUT
-            # Parse: look for ai-generated scenarios
-            python3 -c "
+            cat /tmp/karate-summary.json | python3 -c "
           import json, sys
           try:
-              with open('/tmp/karate-summary.json') as f:
-                  data = json.load(f)
+              data = json.load(sys.stdin)
               # Karate summary JSON has featureSummary array
               ai_total = 0
               ai_passed = 0
               ai_failed = 0
+              ai_features = []
               for feature in data.get('featureSummary', []):
-                  # Check if feature file path contains ai-generated
                   name = feature.get('relativePath', '') or feature.get('name', '')
                   if 'ai-generated' in name:
-                      ai_total += feature.get('scenarioCount', 0)
-                      ai_passed += feature.get('scenarioPassCount', feature.get('passedCount', 0))
-                      ai_failed += feature.get('failedCount', 0)
+                      scenarios = feature.get('scenarioCount', 0)
+                      passed = feature.get('passedCount', feature.get('scenarioPassCount', 0))
+                      failed = feature.get('failedCount', 0)
+                      ai_total += scenarios
+                      ai_passed += passed
+                      ai_failed += failed
+                      ai_features.append(f'{name}: {passed}/{scenarios} passed')
               print(f'ai_total={ai_total}')
               print(f'ai_passed={ai_passed}')
               print(f'ai_failed={ai_failed}')
+              print(f'ai_details={chr(10).join(ai_features)}')
           except Exception as e:
               print(f'ai_total=0')
               print(f'ai_passed=0')
               print(f'ai_failed=0')
+              print(f'ai_details=Parse error: {e}')
               print(f'parse_error={e}', file=sys.stderr)
           " >> $GITHUB_OUTPUT
           else
@@ -151,7 +188,137 @@ jobs:
             echo "ai_total=0" >> $GITHUB_OUTPUT
             echo "ai_passed=0" >> $GITHUB_OUTPUT
             echo "ai_failed=0" >> $GITHUB_OUTPUT
+            echo "ai_details=Could not fetch Karate JSON report" >> $GITHUB_OUTPUT
           fi
+
+      - name: AI Failure Analysis (classify test_bug vs code_bug)
+        if: steps.parse-results.outputs.ai_failed > 0 && steps.find-report.outputs.has_report == 'true'
+        id: ai-analysis
+        env:
+          REPORT_URL: ${{ steps.find-report.outputs.report_url }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LLM_API_URL: "https://genai.stg.tvlk-data.com/chat/completions"
+          LLM_MODEL: "gemini-2.5-flash"
+        run: |
+          REPORT_URL="${{ steps.find-report.outputs.report_url }}"
+          BASE_URL=$(echo "$REPORT_URL" | sed 's|/[^/]*$||')
+
+          # Find AI feature qualified names from summary JSON
+          JSON_URL=$(echo "$REPORT_URL" | sed 's/karate-summary.html/karate-summary-json.txt/')
+          FEATURE_NAMES=$(curl -sf "$JSON_URL" | python3 -c "
+          import json, sys
+          data = json.load(sys.stdin)
+          for f in data.get('featureSummary', []):
+              if 'ai-generated' in f.get('relativePath', '') and f.get('failed'):
+                  print(f.get('packageQualifiedName', ''))
+          ")
+
+          # Fetch failure details from each feature HTML
+          FAILURES=""
+          for PKG in $FEATURE_NAMES; do
+            HTML_URL="${BASE_URL}/${PKG}.html"
+            HTML=$(curl -sf "$HTML_URL" || echo "")
+            if [ -n "$HTML" ]; then
+              # Extract failed scenario names and errors
+              PARSED=$(echo "$HTML" | python3 -c "
+          import re, sys, json
+          html = sys.stdin.read()
+          nav_items = re.findall(
+              r'<div class=\"nav-item failed\">\s*<a href=\"#\[\d+:(\d+)\]\"><span>\[\d+:\d+\]</span>\s*<span>(.*?)</span></a>',
+              html, re.DOTALL)
+          # Find match failure details
+          errors = re.findall(r'feature:(\d+).*?(And match|Then match|Then status)\s+(.*?)\s+match failed:\s+(.*?)(?:\s+classpath:|$)', html)
+          results = []
+          for line, name in nav_items:
+              error_msg = 'Unknown failure'
+              expected = actual = ''
+              for err_line, step_type, expr, info in errors:
+                  if abs(int(err_line) - int(line)) < 5:
+                      error_msg = f'{step_type} {expr}: {info.strip()[:100]}'
+                      eq = re.search(r'not equal.*?(\S+)\s+(\S+)', info)
+                      if eq: actual, expected = eq.group(1), eq.group(2)
+                      break
+              results.append({'scenario': name.strip(), 'error': error_msg, 'expected': expected, 'actual': actual})
+          print(json.dumps(results))
+          ")
+              FAILURES="${FAILURES}${PARSED}"
+            fi
+          done
+
+          if [ -z "$FAILURES" ] || [ "$FAILURES" = "[]" ]; then
+            echo "analysis=" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+
+          # Call LLM for failure classification
+          ANALYSIS=$(python3 -c "
+          import json, sys, os
+          try:
+              import httpx
+          except ImportError:
+              import subprocess
+              subprocess.check_call([sys.executable, '-m', 'pip', 'install', 'httpx', '-q'])
+              import httpx
+
+          failures = json.loads('''$FAILURES''')
+          if not failures:
+              print('')
+              sys.exit(0)
+
+          failure_text = '\n'.join([
+              f\"  {i+1}. Scenario: {f['scenario']}\n     Error: {f['error']}\n     Expected: {f.get('expected','N/A')}\n     Actual: {f.get('actual','N/A')}\"
+              for i, f in enumerate(failures)
+          ])
+
+          system_prompt = '''You are a senior QA engineer analyzing AI-generated Karate test failures.
+          Classify each as: test_bug (assertion wrong), code_bug (real issue), or environment (infra).
+          If actual values are consistently different from expected across scenarios, it is likely test_bug.
+          Output JSON array: [{\"scenario\": \"...\", \"classification\": \"test_bug|code_bug|environment\", \"confidence\": 85, \"reason\": \"...\", \"suggestion\": \"...\"}]'''
+
+          user_prompt = f'Failures:\n{failure_text}\n\nClassify each failure.'
+
+          r = httpx.post(
+              os.environ['LLM_API_URL'],
+              headers={'Authorization': f\"Bearer {os.environ['LLM_API_KEY']}\", 'Content-Type': 'application/json'},
+              json={'model': os.environ.get('LLM_MODEL', 'gemini-2.5-flash'), 'messages': [
+                  {'role': 'system', 'content': system_prompt},
+                  {'role': 'user', 'content': user_prompt}
+              ], 'temperature': 0.1},
+              timeout=120.0
+          )
+          r.raise_for_status()
+          content = r.json()['choices'][0]['message']['content']
+
+          import re
+          json_match = re.search(r'\[.*\]', content, re.DOTALL)
+          if json_match:
+              analyses = json.loads(json_match.group(0))
+              test_bugs = [a for a in analyses if a.get('classification') == 'test_bug']
+              code_bugs = [a for a in analyses if a.get('classification') == 'code_bug']
+              env_issues = [a for a in analyses if a.get('classification') == 'environment']
+
+              lines = [f'**AI Analysis:** {len(test_bugs)} test issues, {len(code_bugs)} potential bugs, {len(env_issues)} env issues\n']
+              if code_bugs:
+                  lines.append('🐛 **Potential Code Bugs:**')
+                  for a in code_bugs:
+                      lines.append(f\"- {a['scenario'][:60]}: {a.get('reason','')}\")
+              if test_bugs:
+                  lines.append('🧪 **Test Issues (AI assertions need fixing):**')
+                  for a in test_bugs[:3]:
+                      lines.append(f\"- {a.get('suggestion','')}\")
+                  if len(test_bugs) > 3:
+                      lines.append(f'- ... and {len(test_bugs)-3} more')
+              print('\n'.join(lines))
+          else:
+              print('AI analysis: could not parse LLM response')
+          " 2>/dev/null || echo "AI analysis unavailable")
+
+          # Use heredoc for multiline output
+          {
+            echo "analysis<<ANALYSIS_EOF"
+            echo "$ANALYSIS"
+            echo "ANALYSIS_EOF"
+          } >> $GITHUB_OUTPUT
 
       - name: Create AI Integration Test Check Run
         if: steps.check-ai-files.outputs.has_ai_tests == 'true'
@@ -160,16 +327,22 @@ jobs:
           AI_TOTAL: ${{ steps.parse-results.outputs.ai_total || '0' }}
           AI_PASSED: ${{ steps.parse-results.outputs.ai_passed || '0' }}
           AI_FAILED: ${{ steps.parse-results.outputs.ai_failed || '0' }}
+          AI_DETAILS: ${{ steps.parse-results.outputs.ai_details || '' }}
+          AI_ANALYSIS: ${{ steps.ai-analysis.outputs.analysis || '' }}
           HAS_JSON: ${{ steps.parse-results.outputs.has_json || 'false' }}
           REPORT_URL: ${{ steps.find-report.outputs.report_url || '' }}
-          CI_CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          CI_CONCLUSION: ${{ github.event.workflow_run.conclusion || inputs.ci_conclusion || 'unknown' }}
+          HEAD_SHA: ${{ steps.pr-info.outputs.head_sha }}
+          PR_NUMBER: ${{ steps.pr-info.outputs.pr_number }}
         with:
           script: |
-            const headSha = '${{ steps.pr-info.outputs.head_sha }}';
-            const prNumber = parseInt('${{ steps.pr-info.outputs.pr_number }}');
+            const headSha = process.env.HEAD_SHA;
+            const prNumber = parseInt(process.env.PR_NUMBER);
             const aiTotal = parseInt(process.env.AI_TOTAL);
             const aiPassed = parseInt(process.env.AI_PASSED);
             const aiFailed = parseInt(process.env.AI_FAILED);
+            const aiDetails = process.env.AI_DETAILS;
+            const aiAnalysis = process.env.AI_ANALYSIS;
             const hasJson = process.env.HAS_JSON === 'true';
             const reportUrl = process.env.REPORT_URL;
             const ciConclusion = process.env.CI_CONCLUSION;
@@ -207,20 +380,27 @@ jobs:
                   `| Passed | ${aiPassed} |`,
                   `| Failed | ${aiFailed} |`,
                   `| CI Conclusion | ${ciConclusion} |`,
-                  reportUrl ? `\n[📊 Full Karate Report](${reportUrl})` : '',
+                  '',
+                  aiDetails ? `### Details\n\`\`\`\n${aiDetails}\n\`\`\`\n` : '',
+                  aiAnalysis ? `### 🔍 Failure Analysis\n${aiAnalysis}\n` : '',
+                  reportUrl ? `[📊 Full Karate Report](${reportUrl})` : '',
                 ].join('\n'),
               }
             });
 
-            // Post summary comment
-            if (prNumber > 0 && aiTotal > 0) {
+            // Post summary comment on PR
+            if (prNumber > 0) {
+              const body = `### 🤖 AI Integration Test: ${title}\n\n` +
+                `| Metric | Value |\n|--------|-------|\n` +
+                `| AI Scenarios | ${aiTotal} |\n| Passed | ${aiPassed} |\n| Failed | ${aiFailed} |\n\n` +
+                (aiDetails ? `**Details:**\n\`\`\`\n${aiDetails}\n\`\`\`\n\n` : '') +
+                (aiAnalysis ? `### 🔍 Failure Analysis\n${aiAnalysis}\n\n` : '') +
+                (reportUrl ? `[📊 Full Karate Report](${reportUrl})\n` : '');
+
               await github.rest.issues.createComment({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
                 issue_number: prNumber,
-                body: `### ${title}\n\n` +
-                  `| Metric | Value |\n|--------|-------|\n` +
-                  `| AI Scenarios | ${aiTotal} |\n| Passed | ${aiPassed} |\n| Failed | ${aiFailed} |\n\n` +
-                  (reportUrl ? `[📊 Full Karate Report](${reportUrl})\n` : '')
+                body: body
               });
             }
