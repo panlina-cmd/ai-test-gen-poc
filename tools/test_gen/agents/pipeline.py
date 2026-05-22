@@ -252,9 +252,34 @@ Generate a YAML test specification following these rules:
 - Pairwise combination for multi-parameter scenarios
 - Risk-based priority: P0 core paths exhaustive, P3 rare smoke only
 
+## CRITICAL: Anti-Hallucination Assertion Rules
+**NEVER invent or guess numeric expected values.** If you don't have a real recorded
+response showing the exact value, you MUST use one of these safe assertion patterns:
+
+1. **Structural assertions** (always safe):
+   - `type: status, expected: 200`
+   - `type: schema, path: $.result, expected: "#notnull"`
+   - `type: schema, path: $.result[0].connectingFare, expected: "#object"`
+   - `type: schema, path: $.result, expected: "#array"`
+
+2. **Range/comparison assertions** (safe without exact data):
+   - `type: jsonpath, path: $.result[0].connectingFare.adultFareOnePax.agentTotalFare.amount, expected: "> 0"`
+   - `type: jsonpath, path: $.result.length, expected: ">= 1"`
+
+3. **Exact value assertions** (ONLY when seed data provides the value):
+   - Use these ONLY if the "Key values for assertions" section in Seed Traffic
+     provides the exact value for that path
+   - Example: if seed shows `$.result[0].connectingFare.adultFareOnePax.agentTotalFare.amount = 975232`,
+     THEN you can assert `expected: 975232`
+   - If no seed data exists for a value, use range assertion instead
+
+4. **Relative assertions** (comparing within same response):
+   - `type: jsonpath_compare, path_a: $.agentTotalFare.amount, path_b: $.airlinePublishedFare.amount, op: ">="`
+   - The agent fare should be >= airline published fare (business rule)
+
 ## 3-Layer Assertion Strategy:
-- L1 (Structural): HTTP status + response schema validation. No env dependency.
-- L2 (Logical): Specific value assertions (jsonpath). MUST have environment_prep.
+- L1 (Structural): HTTP status + response schema validation. No env dependency. USE LIBERALLY.
+- L2 (Logical): Value assertions. Use range ("> 0") unless seed data provides exact values.
 - L3 (Behavioral): Snapshot comparison. Baseline from sandbox only (never prod).
 
 ## Environment Prep Rules:
@@ -325,6 +350,10 @@ def reviewer_agent(state: PipelineState) -> dict:
 - Order-dependent scenarios
 - Overly broad assertions (only status 200)
 - Missing error path testing
+- **HALLUCINATED VALUES**: If any assertion uses a specific numeric amount (like 300000, 260000, etc.)
+  WITHOUT that exact value appearing in the seed/context data, REJECT with severity "critical".
+  Safe patterns: "> 0", "#notnull", "#number", schema checks.
+  Only exact values FROM SEED DATA are acceptable.
 
 {get_service_knowledge()}
 

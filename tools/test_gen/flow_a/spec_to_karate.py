@@ -230,12 +230,30 @@ def _render_flat_assertion(lines: list[str], assertion: dict) -> None:
         path = assertion.get("path", "$.unknown")
         expected = assertion.get("expected", "")
         karate_path = re.sub(r"^\$\.?", "", path)
-        if isinstance(expected, str) and expected.startswith(">"):
-            lines.append(f"    And match response.{karate_path} {expected}")
+        if isinstance(expected, str) and re.match(r"^[><=!]+\s*\d", expected):
+            # Range assertion: "> 0", ">= 1", "!= 0" → use karate assert
+            lines.append(f"    And assert response.{karate_path} {expected}")
+        elif isinstance(expected, str) and expected.startswith("#"):
+            # Schema marker: "#notnull", "#number", "#array", "#object"
+            lines.append(f"    And match response.{karate_path} == '{expected}'")
         else:
             lines.append(f"    And match response.{karate_path} == {_format_expected(expected)}")
+    elif atype == "jsonpath_compare":
+        # Relative assertion: compare two paths in the same response
+        path_a = assertion.get("path_a", "")
+        path_b = assertion.get("path_b", "")
+        op = assertion.get("op", ">=")
+        karate_a = re.sub(r"^\$\.?", "", path_a)
+        karate_b = re.sub(r"^\$\.?", "", path_b)
+        lines.append(f"    And assert response.{karate_a} {op} response.{karate_b}")
     elif atype == "schema":
-        lines.append(f"    And match response == '#object'")
+        path = assertion.get("path", "")
+        expected_schema = assertion.get("expected", "#object")
+        if path:
+            karate_path = re.sub(r"^\$\.?", "", path)
+            lines.append(f"    And match response.{karate_path} == '{expected_schema}'")
+        else:
+            lines.append(f"    And match response == '{expected_schema}'")
     elif atype == "snapshot":
         lines.append(f"    # Snapshot assertion (manual baseline needed)")
 

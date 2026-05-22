@@ -544,6 +544,7 @@ def _load_seed_traffic(
     seeds_parts = []
     loaded = 0
     max_seeds = 5  # Keep manageable for LLM context
+    files_dir = project_root / "wiremock-poc" / "__files"
 
     for mapping_file in sorted(mappings_dir.glob("*.json")):
         if loaded >= max_seeds:
@@ -569,18 +570,31 @@ def _load_seed_traffic(
             elif req.get("body"):
                 body_str = req["body"]
 
+            # Resolve response body: inline body OR bodyFileName reference
             resp_body = resp.get("body", "")
             resp_status = resp.get("status", 200)
+
+            if not resp_body and resp.get("bodyFileName"):
+                body_file = files_dir / resp["bodyFileName"]
+                if body_file.exists():
+                    try:
+                        resp_body = body_file.read_text()
+                    except OSError:
+                        pass
 
             seed_text = f"### Seed: {fname}\n"
             seed_text += f"- Endpoint: {method} {url}\n"
             if body_str:
-                # Truncate large bodies but keep structure visible
                 body_preview = body_str[:2000] if len(body_str) > 2000 else body_str
                 seed_text += f"- Request:\n```json\n{body_preview}\n```\n"
             if resp_body:
-                resp_preview = resp_body[:1000] if len(resp_body) > 1000 else resp_body
+                # For responses, show key value paths to help assertions
+                resp_preview = resp_body[:2000] if len(resp_body) > 2000 else resp_body
                 seed_text += f"- Response ({resp_status}):\n```json\n{resp_preview}\n```\n"
+                # Extract key numeric values for assertion reference
+                value_hints = _extract_assertion_hints(resp_body)
+                if value_hints:
+                    seed_text += f"- **Key values for assertions (from real response):**\n{value_hints}\n"
 
             seeds_parts.append(seed_text)
             loaded += 1
@@ -588,7 +602,79 @@ def _load_seed_traffic(
             log.debug("Skipping seed %s: %s", mapping_file.name, exc)
             continue
 
+    # Also load from recordings/seeds/ if available (these have real response payloads)
+    recordings_dir = project_root / "wiremock-poc" / "recordings" / "seeds"
+    if recordings_dir.exists() and loaded < max_seeds:
+        for rec_file in sorted(recordings_dir.glob("*.json")):
+            if loaded >= max_seeds:
+                break
+            # Check relevance
+            rec_name = rec_file.stem
+            if not any(kw in rec_name for kw in relevant_prefixes):
+                continue
+            try:
+                rec_data = json.loads(rec_file.read_text())
+                seed_text = f"### Seed (recording): {rec_name}\n"
+                seed_text += f"- Source: recorded API response\n"
+                # These are typically response-only payloads
+                rec_preview = json.dumps(rec_data, indent=2)[:2000]
+                seed_text += f"- Response payload:\n```json\n{rec_preview}\n```\n"
+                value_hints = _extract_assertion_hints(json.dumps(rec_data))
+                if value_hints:
+                    seed_text += f"- **Key values for assertions (from real recording):**\n{value_hints}\n"
+                seeds_parts.append(seed_text)
+                loaded += 1
+            except (json.JSONDecodeError, OSError) as exc:
+                log.debug("Skipping recording %s: %s", rec_file.name, exc)
+                continue
+
     return "\n".join(seeds_parts) if seeds_parts else ""
+
+
+def _extract_assertion_hints(resp_body: str) -> str:
+    """Extract key assertion-worthy values from a response body.
+
+    Returns a formatted string of JSONPath → value hints the Generator can use
+    for writing accurate assertions (instead of hallucinating values).
+    """
+    try:
+        data = json.loads(resp_body) if isinstance(resp_body, str) else resp_body
+    except (json.JSONDecodeError, TypeError):
+        return ""
+
+    hints: list[str] = []
+    _walk_for_hints(data, "$", hints, max_hints=15)
+    return "\n".join(f"  - `{h}`" for h in hints) if hints else ""
+
+
+def _walk_for_hints(
+    obj: Any, path: str, hints: list[str], max_hints: int, depth: int = 0,
+) -> None:
+    """Recursively extract assertion-worthy values from nested data."""
+    if len(hints) >= max_hints or depth > 6:
+        return
+
+    if isinstance(obj, dict):
+        # Priority keys that typically matter for assertions
+        priority_keys = {
+            "amount", "currency", "status", "totalFare", "agentTotalFare",
+            "airlinePublishedFare", "airlineBaseFare", "estimatedNtaFare",
+            "priceDisplayAdult", "budgetId", "priceId", "errorCode", "message",
+        }
+        for key, val in obj.items():
+            child_path = f"{path}.{key}"
+            if key in priority_keys and isinstance(val, (int, float, str)):
+                hints.append(f"{child_path} = {val}")
+            elif isinstance(val, dict):
+                # Check if this is a money object {currency, amount}
+                if "amount" in val and "currency" in val:
+                    hints.append(f"{child_path} = {{currency: {val['currency']}, amount: {val['amount']}}}")
+                else:
+                    _walk_for_hints(val, child_path, hints, max_hints, depth + 1)
+            elif isinstance(val, list) and val and depth < 3:
+                _walk_for_hints(val[0], f"{child_path}[0]", hints, max_hints, depth + 1)
+    elif isinstance(obj, list) and obj and depth < 3:
+        _walk_for_hints(obj[0], f"{path}[0]", hints, max_hints, depth + 1)
 
 
 def _summarize_diff_by_module(pr_diff: str, files: list[dict]) -> str:

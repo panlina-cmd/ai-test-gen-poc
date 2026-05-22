@@ -108,4 +108,5 @@ def test_convert_assertions_to_karate_match():
     result = convert_spec_to_karate(SAMPLE_SPEC, pr_number=123)
     content = result["feature_file"]["content"]
     assert "status 200" in content or "status 400" in content
-    assert "match" in content
+    # Range assertions use "assert", exact values use "match"
+    assert "match" in content or "assert" in content
