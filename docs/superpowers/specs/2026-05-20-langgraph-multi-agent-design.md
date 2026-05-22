@@ -1,7 +1,7 @@
 # LangGraph Multi-Agent Test Generation Pipeline
 
-**Date:** 2026-05-20  
-**Status:** Draft  
+**Date:** 2026-05-20 (Updated: 2026-05-22)  
+**Status:** Flow A POC Implemented  
 **Parent:** [2026-05-15 AI Traffic Mutation Platform](2026-05-15-ai-traffic-mutation-platform-design.md)  
 **Scope:** fprtckt service (Flight Pricing)，可扩展至其他服务
 
@@ -47,33 +47,38 @@
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
 │                         Trigger Layer                                    │
-│  fpr-fprtckt PR (workflow_dispatch) │ Lark Bot │ Cron │ Manual dispatch │
+│  fpr-fprtckt PR push (ai-test-gen-trigger.yml)                          │
+│  /approve-spec comment (ai-test-gen-comment.yml)                        │
+│  Lark Bot (@testgen) │ Manual dispatch                                  │
 └───────────────────────────────┬─────────────────────────────────────────┘
-                                │  (跨 repo 触发 fpr-ai-test-agent)
+                                │  (workflow_dispatch via Classic PAT)
 ┌───────────────────────────────▼─────────────────────────────────────────┐
-│                       fpr-ai-test-agent (独立 repo)                      │
+│                       panlina-cmd/ai-test-gen-poc                        │
 │                                                                          │
 │  ┌────────────────────────────────────────────────────────────────────┐ │
 │  │              LangGraph Multi-Agent Pipeline                         │ │
-│  │  Planner → Context → Generator → Reviewer → Executor → QualityGate│ │
+│  │  Context → Generator → Reviewer (≤3 rounds)                        │ │
 │  └──────────────────────────────┬─────────────────────────────────────┘ │
 │                                 │                                        │
 │  ┌──────────────────────────────▼─────────────────────────────────────┐ │
-│  │              Spec Execution Engine                                  │ │
-│  │  YAML Parse → Variable Resolve → HTTP Execute → Assert → Emit     │ │
-│  └──────────────────────────────┬─────────────────────────────────────┘ │
-│                                 │                                        │
-│  ┌──────────────────────────────▼─────────────────────────────────────┐ │
-│  │              Sandbox Runtime                                        │ │
-│  │  Flow A: single image │ Flow B: dual image (old + new)             │ │
-│  │  + postgres + redis + localstack + mountebank/wiremock              │ │
+│  │              spec_to_karate.py                                      │ │
+│  │  YAML spec → .feature + request JSON → commit to fpr-fprtckt PR    │ │
 │  └──────────────────────────────┬─────────────────────────────────────┘ │
 │                                 │                                        │
 └─────────────────────────────────┼───────────────────────────────────────┘
+                                  │ (git push to PR branch)
+┌─────────────────────────────────▼───────────────────────────────────────┐
+│                    Execution Layer (fpr-fprtckt CI)                      │
+│                                                                          │
+│  ai-test-run.yml → pending Check Run                                    │
+│  synchronize → bei-backend-ci-cd-platform → ECS task (VPC)              │
+│  ai-test-report.yml → parse Karate report → final Check Run             │
+└─────────────────────────────────┬───────────────────────────────────────┘
                                   │
 ┌─────────────────────────────────▼───────────────────────────────────────┐
-│                    Output Layer (写回 fpr-fprtckt)                       │
-│  GitHub Check │ PR Comment │ Auto PR (service-test/) │ Lark Card        │
+│                    Output Layer (写回 fpr-fprtckt PR)                    │
+│  "AI Integration Test" Check Run │ PR Comment (pass/fail table)         │
+│  Karate Report Link │ (future: Lark Card)                               │
 └─────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -404,125 +409,156 @@ Step 10: Report
 
 Reject 时输出结构化反馈 → Generator 修正 → 最多 3 轮。超过则标记 `NEEDS_HUMAN_REVIEW`。
 
-### 4.4 Step 6: Human Approval (PR + Lark 联动)
+### 4.4 Step 6: Human Approval (PR Comment Command)
 
 AI Review pass 后，spec **不会直接执行**。当前阶段需要人工审批。
 
-**流程：**
+**✅ 已实现流程 (POC)：**
 
 ```
-AI Reviewer pass
+AI Pipeline 生成 YAML spec
     ↓
-自动提 PR 到 fpr-fprtckt/test-specs/generated/{endpoint}/
+AI 将 spec 通过 PR comment 发布到 fpr-fprtckt PR
     ↓
-Lark Bot 发审批卡片：
-  • Spec 摘要 (scenarios 数量 + 覆盖意图)
-  • PR 链接 (点击查看完整 YAML)
-  • [✅ Approve & Run]  [✏️ Request Changes]  [❌ Reject]
+开发者 review spec 后在 PR comment 输入:
+    /approve-spec  — 触发 Karate 测试生成
     ↓
-[✅ Approve] → merge PR → GitHub Actions 触发执行
-[✏️ Request Changes] → PR comment → 人工反馈 → Generator 重新生成
-[❌ Reject] → close PR
+ai-test-gen-comment.yml 监听 issue_comment
+    ↓
+验证 author_association (MEMBER/COLLABORATOR/OWNER) + PR state (open)
+    ↓
+触发 ai-test-gen-poc 的 spec_to_karate workflow_dispatch
+    ↓
+生成 Karate .feature + request JSON → 提交到 PR branch
+    ↓
+push 触发 CI Test → ECS 内执行 → ai-test-report.yml 解析结果
 ```
 
-**Spec 存储位置：**
+**AI-Generated Test 存储位置（实际实现）：**
 
 ```
-fpr-fprtckt/
-└── test-specs/
-    ├── generated/                     ← AI 生成的 spec (PR 审批)
-    │   ├── connecting/
-    │   │   └── 2026-05-20-pr123-happy-path.yaml
-    │   └── agentfare/
-    │       └── 2026-05-20-surcharge-edge.yaml
-    └── regression/                    ← regression config
-        └── config.yaml
+fpr-fprtckt/service-test/src/test/java/fprtckt/
+└── ai-generated/
+    └── pr-{number}/
+        ├── connecting.feature           ← AI 生成的 Karate 测试
+        ├── data/
+        │   ├── connecting_happy_001.json  ← request payload
+        │   ├── connecting_happy_002.json
+        │   └── ...
+        └── (其他 feature 文件)
 ```
 
-**GitHub Actions 触发执行：**
+**GitHub Actions Workflows（4 个文件，已实现）：**
 
-```yaml
-# .github/workflows/test-spec-execution.yml
-on:
-  push:
-    branches: [main]
-    paths: ['test-specs/generated/**/*.yaml']
+| Workflow | Trigger | 职责 |
+|----------|---------|------|
+| `ai-test-gen-trigger.yml` | `push` (paths: `**/*.java`) | 检测代码变更 → 触发 AI 分析 |
+| `ai-test-gen-comment.yml` | `issue_comment` (`/approve-spec`) | 开发者批准 → 触发 Karate 生成 |
+| `ai-test-run.yml` | `push` (paths: `ai-generated/**`) | AI 测试文件提交 → 创建 pending Check Run |
+| `ai-test-report.yml` | `workflow_run` (CI Test completed) | 解析 Karate 报告 → 创建 "AI Integration Test" Check |
 
-jobs:
-  execute-specs:
-    steps:
-      - name: Find new specs
-        run: |
-          SPECS=$(git diff --name-only HEAD~1 -- 'test-specs/generated/**/*.yaml')
-      - name: Execute specs in sandbox
-        run: python tools/test_gen/executor/run_specs.py --specs "$SPECS"
-      - name: Post results to Lark + PR
-        run: python tools/test_gen/executor/post_results.py
-```
+**关键设计决策：**
+- 不自行执行测试（staging endpoint 只能从 VPC 内访问）
+- 复用现有 `bei-backend-ci-cd-platform` CI：build image → S3 → ECS task
+- `synchronize` 事件（push 到 PR branch）自动触发 CI Test
+- AI 测试使用 `@ai-generated` tag，与人工测试共存但可独立过滤
 
 **未来演进：**
 
 | 阶段 | 审批策略 |
 |------|----------|
-| Phase 1 (当前) | 所有 spec 必须人工 approve |
+| Phase 1 (当前) | 所有 spec 必须人工 `/approve-spec` |
 | Phase 2 | AI confidence ≥ 90% + 仅 L1 assertions → auto-approve |
 | Phase 3 | Trusted endpoint + 全部 L1/L2 pass → auto-approve |
 
-### 4.5 Step 7-9: Execution → Quality Gate → Report
+### 4.5 Step 7-9: Execution → Report → Deposit
 
-**Executor Agent** 在 sandbox 中执行 approved spec：
-1. 拉取 PR image → 启动 sandbox → health check
-2. 执行 `environment_prep` (ensure_config + seed_data + verify)
-3. 逐个执行 scenario steps → 收集 responses
-4. 运行 L1/L2/L3 assertions → 收集结果
+**✅ 已实现的执行模型：**
 
-**失败分类：**
+AI 测试不在 sandbox 中执行，而是复用现有 CI 基础设施：
 
-| 类型 | 症状 | 动作 |
-|------|------|------|
-| 环境失败 | sandbox 启动失败 / health timeout | Executor retry (≤3次) |
-| Spec 错误 | assertion expected 值错误 / endpoint 404 | 回 Generator 修正 |
-| 真实 Bug | assertion 合理但结果错误 | 跳过 QG → 直接 Bug Report |
+```
+.feature + request JSON 提交到 PR branch
+    ↓ (push → synchronize event)
+现有 CI Test workflow 触发 (bei-backend-ci-cd-platform)
+    ↓
+Build Docker image → zip service-test/ → upload S3
+    ↓
+Spawn ECS task (VPC 内，可访问 staging endpoints)
+    ↓
+ECS 内 ./gradlew test 执行所有 @fprtckt tagged Karate tests
+    ↓
+Karate 报告上传到 tqs-test-report.tqs.staging-traveloka.com
+    ↓
+ai-test-report.yml (workflow_run trigger) 解析报告
+    ↓
+创建 "AI Integration Test" Check Run (pass/fail + 详细表格)
+```
 
-**Quality Gate** 最终判决：
-- `GO`：coverage + confidence 足够
-- `GO_WITH_WARNINGS`：可参考但有 gaps
-- `NO_GO`：回 Generator 补充 (≤2轮) 或人工介入
+**关键实现细节：**
+
+1. **Tag 过滤：** AI 生成的 `.feature` 文件使用 `@fprtckt @ai-generated` tags
+2. **Karate 变量：** 使用 `reqBody` 代替 `request`（后者是 Karate 保留字）
+3. **系统属性转发：** `build.gradle` 添加 `systemProperties` 配置，支持 `-Dkarate.tag`
+4. **网络访问：** ECS task 在 VPC 内运行，可直接访问 `fprtckt.fpr.stg-tvlk.cloud`
+
+**Report Check Run 内容：**
+
+```markdown
+## AI-Generated Test Results
+
+| Metric | Value |
+|--------|-------|
+| AI Scenarios | 11 |
+| Passed | 11 |
+| Failed | 0 |
+| CI Conclusion | success |
+
+[📊 Full Karate Report](https://tqs-test-report.tqs.staging-traveloka.com/...)
+```
 
 **Step 9: Deposit as Service Test**
 
-当 Quality Gate 判定 GO 或 GO_WITH_WARNINGS 时：
-1. 将 YAML spec **转换为 Karate .feature 文件** + request JSON（复用现有 service-test 框架）
-2. 提 PR 到 `service-test/src/test/java/fprtckt/{serviceName}/{method}/`
-3. Merge 后就是正式 service test，后续 CI 自动复跑
+当测试稳定通过后：
+1. AI 生成的 `.feature` 保留在 `ai-generated/pr-{N}/` 目录
+2. PR merge 后成为正式 service test，后续 CI 自动复跑
+3. 随着 feature 开发不断积累，test 覆盖率持续增长
 
-**转换逻辑（YAML spec → Karate feature）：**
+**转换逻辑（YAML spec → Karate feature）— 已实现：**
+
+实现文件：`tools/test_gen/flow_a/spec_to_karate.py`
 
 ```
-YAML spec                          Karate output
-──────────                         ─────────────
-spec.scenarios[*]            →     Scenario: {scenario.name}
-  step.endpoint              →     Given path '{path}'
-  step.payload               →     request_xxx.json (写入独立文件)
-  step.method                →     And method POST
-  assertions[L1: status]     →     Then status 200
-  assertions[L2: jsonpath]   →     And match response.xxx == '#? _ > 0'
-  assertions[L2: schema]     →     And match response contains {schema}
+YAML spec (api_call format)         Karate output
+─────────────────────────           ─────────────
+spec.scenarios[*].intent       →   Scenario: {intent}
+  step.api_call.endpoint       →   Given url baseUrl + '{endpoint}'
+  step.api_call.body           →   * def reqBody = read('data/xxx.json')
+  step.api_call.method         →   And method POST
+  assertions[L1: status_code]  →   Then status 200
+  assertions[L2: jsonpath]     →   And match response.xxx == expected
+  assertions[L3: log_match]    →   # (future: log verification)
 ```
 
-**产出目录结构（与现有 service test 完全一致）：**
+**支持两种 spec 格式：**
+1. `api_call` 格式：`{intent, steps: [{api_call: {endpoint, method, body}}], assertions: [{L1/L2/L3}]}`
+2. `seed` 格式：`{name, steps: [{seed, mutations}], assertions: [{type, path, expected}]}`
+
+**产出目录结构（已实现）：**
 
 ```
 service-test/src/test/java/fprtckt/
-  pricingCalculateListConnectingFareService/
-    calculateConnectingFare/
-      calculateConnectingFare.feature     ← 现有（人工写的）
-      reusable.feature                    ← 现有
-      request_providerFareAvailable.json  ← 现有
-      # ↓ AI 生成新增 ↓
-      ai_surcharge_cap.feature            ← AI 生成
-      request_ai_surcharge_domestic.json  ← AI 生成的 payload
-      request_ai_surcharge_intl.json      ← AI 生成的 payload
+├── ai-generated/
+│   └── pr-1596/
+│       ├── connecting.feature           ← AI 生成 (@fprtckt @ai-generated)
+│       └── data/
+│           ├── connecting_happy_001.json
+│           ├── connecting_happy_002.json
+│           └── ...
+├── pricingCalculateListConnectingFareService/
+│   └── calculateConnectingFare/
+│       └── calculateConnectingFare.feature  ← 人工写的
+└── ...
 ```
 
 ---
@@ -1887,19 +1923,28 @@ regression-seeds/
 - ❌ 暂不做 blocking（先报告，积累准确率后再阻止 merge）
 - ❌ 暂不做 blocking（只报告，不阻止 merge）
 
-### 12.3 Phase 2：Flow A MVP（Week 3-4）
+### 12.3 Phase 2：Flow A MVP（✅ Completed 2026-05-22）
 
-**目标：** AI 生成 Karate feature → 人工 approve PR → merge → CI 自动跑 → GitHub Check
+**目标：** AI 生成 Karate feature → 人工 approve PR → CI 自动跑 → GitHub Check — **已实现**
 
-| Step | 具体工作 | 产出 |
+| Step | 具体工作 | 状态 |
 |------|----------|------|
-| 2.1 | LangGraph Pipeline（简化版）：Context → Generator → Reviewer | `pipeline/` |
-| 2.2 | YAML → Karate 转换器：spec 转为 `.feature` + request JSON | `spec_to_karate.py` |
-| 2.3 | 自动提 PR：AI 生成的 feature 文件 + request JSON 提到 service-test/ | `create_pr.py` |
-| 2.4 | Lark Approval Card：通知 + approve/reject 按钮 | `approval_card.py` |
-| 2.5 | CI 集成：merge 后走现有 `ci_test.yaml` 自动跑 Karate | 无额外工作（已有） |
+| 2.1 | LangGraph Pipeline（简化版）：Context → Generator → Reviewer | ✅ `tools/test_gen/agents/pipeline.py` |
+| 2.2 | YAML → Karate 转换器：spec 转为 `.feature` + request JSON | ✅ `tools/test_gen/flow_a/spec_to_karate.py` |
+| 2.3 | 自动提 PR：AI 生成的 feature 文件提交到 PR branch | ✅ via `workflow_dispatch` cross-repo |
+| 2.4 | Human Approval：`/approve-spec` PR comment command | ✅ `ai-test-gen-comment.yml` |
+| 2.5 | CI 集成：push 触发 CI → ECS 内执行 Karate | ✅ 复用 `bei-backend-ci-cd-platform` |
+| 2.6 | 结果报告：CI 完成后解析 Karate 报告 → Check Run | ✅ `ai-test-report.yml` |
+| 2.7 | 循环防护：AI commit 不重复触发 AI 分析 | ✅ commit message `[AI Test Gen]` guard |
 
-**关键优势：** Step 2.5 是免费的！已有的 `ci_test.yaml` + `bei-backend-ci-cd-platform` 会自动跑所有 `.feature` 文件并展示 Check card。AI 生成的 test 和人工写的 test 享受完全相同的 CI 待遇。
+**关键技术发现（实现过程中）：**
+- staging endpoint 只能从 VPC 内访问 → 不能直接在 runner 上跑 Gradle
+- Karate `request` 是保留字 → 改用 `reqBody`
+- Gradle `-D` 不传递给 test JVM → 需 `systemProperties` 配置
+- `issue_comment` workflow 只能从 default branch 运行
+- 需要 Classic PAT (repo + workflow scope) 进行跨 repo 触发
+
+**PR #1609** (`feat/ai-test-gen-workflows`) 包含所有 4 个 workflow 文件。
 
 ### 12.4 Phase 3：增强迭代（Week 5-6）
 
@@ -1959,7 +2004,21 @@ regression-seeds/
 
 ---
 
-## Appendix: POC 实现进展 (2026-05-19)
+## Appendix: POC 实现进展 (2026-05-22)
+
+### Flow A 完整实现状态
+
+| 组件 | 文件 | 状态 |
+|------|------|------|
+| LangGraph Pipeline | `tools/test_gen/agents/pipeline.py` | ✅ Context→Generator→Reviewer |
+| Spec Quality Reviewer | `tools/test_gen/agents/pipeline.py` | ✅ 4 维度打分 |
+| YAML→Karate 转换器 | `tools/test_gen/flow_a/spec_to_karate.py` | ✅ 两种格式支持 |
+| PR 触发 → AI 分析 | `.github/workflows/ai-test-gen-trigger.yml` | ✅ push path filter |
+| 人工审批 command | `.github/workflows/ai-test-gen-comment.yml` | ✅ `/approve-spec` |
+| 测试 pending 指示 | `.github/workflows/ai-test-run.yml` | ✅ Check Run in_progress |
+| CI 结果解析 | `.github/workflows/ai-test-report.yml` | ✅ workflow_run trigger |
+| 循环防护 | commit message `[AI Test Gen]` 检查 | ✅ API-based |
+| 脚本注入防护 | `env:` + `process.env` | ✅ 所有 workflow |
 
 ### 已验证的真实 Endpoints
 
@@ -1986,6 +2045,41 @@ regression-seeds/
 耗时: 91 seconds
 ```
 
+### Flow A End-to-End Flow (已验证)
+
+```
+输入: PR #1596 (pricingSafeguardCommon)
+输出: 11 Karate scenarios (connecting endpoint)
+转换: spec_to_karate.py → .feature + 11 data JSON files
+CI: ECS task 执行成功 (Tag filter: @ai-generated)
+报告: tqs-test-report.tqs.staging-traveloka.com
+```
+
+### 已实现的 GitHub Workflows
+
+```
+fpr-fprtckt/.github/workflows/
+├── ai-test-gen-trigger.yml    ← push *.java → 跨 repo 触发 AI pipeline
+├── ai-test-gen-comment.yml    ← /approve-spec → 触发 Karate 生成
+├── ai-test-run.yml            ← push ai-generated/** → pending Check Run
+└── ai-test-report.yml         ← CI Test 完成 → 解析报告 → 最终 Check Run
+```
+
+### 跨 Repo 架构
+
+```
+┌───────────────────────────────┐     workflow_dispatch      ┌──────────────────────────────┐
+│   traveloka/fpr-fprtckt       │ ───────────────────────▶  │  panlina-cmd/ai-test-gen-poc │
+│                               │                           │                              │
+│  PR push → ai-test-gen-trigger│                           │  LangGraph Pipeline:         │
+│  /approve-spec → ai-test-gen- │                           │  Context → Generator →       │
+│       comment                 │  ◀─────────────────────── │  Reviewer → spec_to_karate   │
+│                               │     commit .feature files │                              │
+│  CI Test (ECS) →              │                           │  Output: .feature + JSON     │
+│    ai-test-report (parse)     │                           │                              │
+└───────────────────────────────┘                           └──────────────────────────────┘
+```
+
 ### Bot Commands (已集成)
 
 ```
@@ -1994,12 +2088,19 @@ regression-seeds/
 @testgen regression --full --pr         # 生成 + 自动 PR
 ```
 
-### 待实现
+### PR Comment Commands (已集成)
 
 ```
-├── ci_regression.py                 ← CI 集成入口
-├── docker-compose.regression.yml    ← 双容器 + 共享 infra
-├── config.yaml                      ← ignore rules + tolerance
-├── detect_changes.py                ← PR endpoint 影响分析
-└── seed-replay-regression.yml       ← GitHub Actions workflow
+/approve-spec    — 批准 AI spec → 生成 Karate 测试并提交到 PR
 ```
+
+### 待实现 (Next Steps)
+
+| 优先级 | 工作 | 说明 |
+|--------|------|------|
+| P0 | Merge PR #1609 | 所有 workflow 进入 default branch 后才能正常工作 |
+| P1 | 端到端验收 | 真实 PR → AI 分析 → spec → approve → test → report |
+| P1 | Karate report JSON 结构验证 | 确认 `karate-summary-json.txt` 字段名 |
+| P2 | Lark 通知集成 | Check Run 结果推送到 Lark 群 |
+| P2 | Flow B 实现 | 双镜像 replay + diff |
+| P3 | Auto-approve 策略 | 高 confidence spec 自动执行 |
