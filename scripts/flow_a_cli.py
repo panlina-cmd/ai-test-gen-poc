@@ -23,7 +23,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import yaml
-from tools.test_gen.flow_a.orchestrator import generate_spec, approve_spec, refine_spec
+from tools.test_gen.flow_a.orchestrator import generate_spec, approve_spec, refine_spec, run_tests
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
@@ -68,6 +68,34 @@ def cmd_refine(args):
     print(f"   Scenarios: {len(result['spec'].get('scenarios', []))}")
 
 
+def cmd_run_tests(args):
+    result = run_tests(
+        pr_number=args.pr,
+        domain_context=load_domain_context(),
+        mode=args.mode,
+    )
+    total = result.get("total", 0)
+    passed = result.get("passed", 0)
+    failed = result.get("failed", 0)
+
+    if total == 0:
+        print(f"\n⚠️  No test results available.")
+        if result.get("note"):
+            print(f"   {result['note']}")
+        if result.get("error"):
+            print(f"   Error: {result['error']}")
+    elif failed == 0:
+        print(f"\n✅ All tests passed! ({passed}/{total})")
+    else:
+        print(f"\n❌ {failed} test(s) failed ({passed}/{total} passed)")
+        for s in result.get("scenarios", []):
+            if s["status"] == "failed":
+                print(f"   ❌ {s['name']}: {s.get('error', 'unknown error')}")
+
+    if result.get("check_id"):
+        print(f"   Check Run ID: {result['check_id']}")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Flow A — AI Test Generation CLI")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -82,6 +110,15 @@ def main():
     ref = sub.add_parser("refine", help="Refine spec with feedback")
     ref.add_argument("--pr", type=int, required=True, help="PR number")
     ref.add_argument("--feedback", required=True, help="Refinement feedback")
+
+    run = sub.add_parser("run-tests", help="Run AI-generated tests and report results")
+    run.add_argument("--pr", type=int, required=True, help="PR number")
+    run.add_argument(
+        "--mode",
+        choices=["trigger", "local", "existing-ci"],
+        default="existing-ci",
+        help="How to run tests: trigger (dispatch workflow), local (gradle), existing-ci (rely on auto CI)",
+    )
 
     args = parser.parse_args()
 
@@ -109,7 +146,7 @@ def main():
                 changed_files=[{"filename": "src/Test.java", "status": "modified", "patch": "+// mock"}],
             )
 
-    commands = {"generate": cmd_generate, "approve": cmd_approve, "refine": cmd_refine}
+    commands = {"generate": cmd_generate, "approve": cmd_approve, "refine": cmd_refine, "run-tests": cmd_run_tests}
     commands[args.command](args)
 
 

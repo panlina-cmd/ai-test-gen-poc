@@ -51,8 +51,12 @@ jobs:
         run: |
           if [ "${{ inputs.command }}" = "approve" ]; then
             python scripts/flow_a_cli.py approve --pr ${{ inputs.pr_number }}
+            # After approval, trigger test execution in fpr-fprtckt
+            echo "Tests will be triggered automatically by the synchronize event in fpr-fprtckt"
           elif [ "${{ inputs.command }}" = "refine" ]; then
             python scripts/flow_a_cli.py refine --pr ${{ inputs.pr_number }} --feedback "${{ inputs.feedback }}"
+          elif [ "${{ inputs.command }}" = "run-tests" ]; then
+            python scripts/flow_a_cli.py run-tests --pr ${{ inputs.pr_number }} --mode trigger
           else
             echo "Unknown command: ${{ inputs.command }}"
             exit 1

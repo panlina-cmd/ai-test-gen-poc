@@ -1,0 +1,132 @@
+name: "AI Test Gen: Run AI-Generated Tests"
+# Runs ONLY the AI-generated Karate tests (tagged @ai-generated) in an isolated workflow.
+# Triggered after /approve-spec commits .feature files to the PR branch.
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "PR number with AI-generated tests"
+        required: true
+        type: number
+      tag_filter:
+        description: "Karate tag filter for AI tests"
+        required: false
+        type: string
+        default: "@ai-generated"
+  # Also auto-trigger when AI test files are committed
+  push:
+    paths:
+      - "service-test/src/test/java/fprtckt/ai-generated/**"
+
+jobs:
+  run-ai-tests:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: write
+      pull-requests: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          # For push events, use the branch directly
+          # For workflow_dispatch, checkout the PR head
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/pull/{0}/head', inputs.pr_number) || github.ref }}
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "21"
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*') }}
+
+      - name: Run AI-generated Karate tests
+        working-directory: service-test
+        env:
+          KARATE_ENV: stg
+          SERVICE: "@ai-generated"
+        run: |
+          ./gradlew test \
+            -Dkarate.env=stg \
+            -Dkarate.options="--tags ${{ inputs.tag_filter || '@ai-generated' }}" \
+            --no-daemon \
+            --info || true
+          # Don't fail the workflow — we parse results below
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-test-results-pr-${{ inputs.pr_number || github.event.pull_request.number || 'unknown' }}
+          path: |
+            service-test/build/karate-reports/
+            service-test/build/test-results/
+          retention-days: 7
+
+      - name: Parse and report results
+        if: always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const path = require('path');
+            
+            // Find junit XML
+            const reportsDir = 'service-test/build/test-results/test';
+            let total = 0, passed = 0, failed = 0;
+            let scenarios = [];
+            
+            if (fs.existsSync(reportsDir)) {
+              const files = fs.readdirSync(reportsDir).filter(f => f.endsWith('.xml'));
+              for (const file of files) {
+                const content = fs.readFileSync(path.join(reportsDir, file), 'utf8');
+                // Simple XML parsing for test counts
+                const tests = content.match(/tests="(\d+)"/);
+                const failures = content.match(/failures="(\d+)"/);
+                const errors = content.match(/errors="(\d+)"/);
+                if (tests) total += parseInt(tests[1]);
+                if (failures) failed += parseInt(failures[1]);
+                if (errors) failed += parseInt(errors[1]);
+              }
+              passed = total - failed;
+            }
+            
+            const conclusion = failed === 0 && total > 0 ? 'success' : (total === 0 ? 'neutral' : 'failure');
+            const title = total === 0 
+              ? '⚠️ No AI test scenarios found'
+              : (failed === 0 ? `✅ AI Tests: ${passed}/${total} passed` : `❌ AI Tests: ${passed}/${total} passed, ${failed} failed`);
+            
+            // Create Check Run
+            await github.rest.checks.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              name: 'AI Integration Test',
+              head_sha: context.sha,
+              conclusion: conclusion,
+              output: {
+                title: title,
+                summary: `## AI-Generated Test Results\n\n| Metric | Value |\n|--------|-------|\n| Total | ${total} |\n| Passed | ${passed} |\n| Failed | ${failed} |\n| PR | #${{ inputs.pr_number || 'N/A' }} |`,
+              }
+            });
+            
+            // Also comment on PR if we have pr_number
+            const prNumber = ${{ inputs.pr_number || 0 }};
+            if (prNumber > 0) {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: prNumber,
+                body: `### ${title}\n\n` +
+                  `| Metric | Value |\n|--------|-------|\n| Total | ${total} |\n| Passed | ${passed} |\n| Failed | ${failed} |\n\n` +
+                  `[View full results](${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId})`
+              });
+            }

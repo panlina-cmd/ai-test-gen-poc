@@ -186,7 +186,126 @@ def approve_spec(
         "feature_path": feature_file["path"],
         "data_files": [f["path"] for f in data_files],
         "files_committed": len(all_files),
+        "head_sha": pr_info.get("head_sha", ""),
     }
+
+
+def run_tests(
+    *,
+    pr_number: int,
+    domain_context: dict[str, Any],
+    mode: str = "trigger",
+) -> dict[str, Any]:
+    """Trigger AI-generated test execution and report results.
+
+    Modes:
+      - "trigger": Dispatch the ai-test-run.yml workflow in fpr-fprtckt (for CI)
+      - "local": Run Karate locally via gradle (for local demo)
+      - "existing-ci": Rely on existing CI (synchronize event) — just wait & report
+
+    After tests complete, creates a GitHub Check Run card with results.
+
+    Returns: {"conclusion": str, "total": int, "passed": int, "failed": int, "check_id": int}
+    """
+    from .check_reporter import report_test_results
+
+    gh = github_client.get_client()
+    pr_info = gh.get_pr(pr_number=pr_number)
+    head_sha = pr_info.get("head_sha", "")
+    repo = domain_context.get("github_repo", os.environ.get("POC_GITHUB_REPO", "traveloka/fpr-fprtckt"))
+
+    if mode == "trigger":
+        from .karate_result_parser import trigger_and_wait_for_tests
+
+        results = trigger_and_wait_for_tests(
+            pr_number=pr_number,
+            repo=repo,
+            head_sha=head_sha,
+        )
+    elif mode == "local":
+        results = _run_tests_locally(pr_number, domain_context)
+    elif mode == "existing-ci":
+        # Just inform the user that existing CI will pick up the tests
+        log.info("Tests will run via existing CI (triggered by synchronize event)")
+        results = {
+            "total": 0,
+            "passed": 0,
+            "failed": 0,
+            "scenarios": [],
+            "note": "Tests triggered via existing CI pipeline. "
+                    "Comment 'gatekeeper/test' on PR to explicitly trigger.",
+        }
+    else:
+        raise ValueError(f"Unknown test mode: {mode}")
+
+    # Report results if we have actual test data
+    if results.get("total", 0) > 0 and head_sha:
+        report = report_test_results(
+            head_sha=head_sha,
+            pr_number=pr_number,
+            results=results,
+        )
+        results["check_id"] = report.get("check_id")
+        results["conclusion"] = report["conclusion"]
+
+    return results
+
+
+def _run_tests_locally(pr_number: int, domain_context: dict[str, Any]) -> dict[str, Any]:
+    """Run Karate tests locally using gradle."""
+    import subprocess
+    from pathlib import Path
+    from .karate_result_parser import parse_karate_junit_xml
+
+    service_test_dir = Path(
+        domain_context.get("code_paths", {}).get("repo_root", "")
+    ) / "service-test"
+
+    if not service_test_dir.exists():
+        # Try to find it relative to this project
+        candidate = Path(__file__).resolve().parents[4] / "fpr-fprtckt" / "service-test"
+        if candidate.exists():
+            service_test_dir = candidate
+        else:
+            return {"total": 0, "passed": 0, "failed": 0, "scenarios": [],
+                    "error": f"service-test dir not found: {service_test_dir}"}
+
+    log.info("Running Karate tests locally in %s", service_test_dir)
+
+    try:
+        result = subprocess.run(
+            ["./gradlew", "test",
+             "-Dkarate.env=stg",
+             "-Dkarate.options=--tags @ai-generated",
+             "--no-daemon"],
+            cwd=service_test_dir,
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        log.info("Gradle exit code: %d", result.returncode)
+    except subprocess.TimeoutExpired:
+        return {"total": 0, "passed": 0, "failed": 0, "scenarios": [],
+                "error": "Karate test execution timed out (5 min)"}
+    except FileNotFoundError:
+        return {"total": 0, "passed": 0, "failed": 0, "scenarios": [],
+                "error": "gradlew not found in service-test directory"}
+
+    # Parse results from build output
+    junit_dir = service_test_dir / "build" / "test-results" / "test"
+    if junit_dir.exists():
+        xml_files = list(junit_dir.glob("*.xml"))
+        if xml_files:
+            return parse_karate_junit_xml(xml_files[0])
+
+    # Fallback: check karate-reports
+    karate_json = service_test_dir / "build" / "karate-reports" / "karate-summary-json.txt"
+    if karate_json.exists():
+        from .karate_result_parser import parse_karate_json_summary
+        return parse_karate_json_summary(karate_json)
+
+    return {"total": 0, "passed": 0, "failed": 0, "scenarios": [],
+            "error": f"No test results found. Gradle output: {result.stdout[-500:]}"}
 
 
 def refine_spec(
