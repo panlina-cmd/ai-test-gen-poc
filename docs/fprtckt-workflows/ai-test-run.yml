@@ -1,8 +1,12 @@
 name: "AI Test Gen: Run AI-Generated Tests"
-# Runs ONLY the AI-generated Karate tests (tagged @ai-generated) in an isolated workflow.
-# Triggered after /approve-spec commits .feature files to the PR branch.
+# Triggers the existing CI infrastructure to run tests after AI commits .feature files.
+# AI-generated tests use @fprtckt @ai-generated tags and are included in the regular
+# service test suite which runs in ECS (VPC access to staging endpoints).
 #
-# SETUP: Copy this file to fpr-fprtckt/.github/workflows/ai-test-run.yml
+# Flow:
+#   1. AI commits .feature files → this workflow triggers (push path filter)
+#   2. Posts gatekeeper/test comment → existing ci_test.yaml runs in ECS
+#   3. Creates "AI Integration Test" Check Run as a status indicator
 
 on:
   workflow_dispatch:
@@ -10,162 +14,109 @@ on:
       pr_number:
         description: "PR number with AI-generated tests"
         required: true
-        type: number
+        type: string
       head_sha:
-        description: "PR head commit SHA to checkout and attach Check Run to"
+        description: "PR head commit SHA to attach Check Run to"
         required: true
         type: string
-  # Auto-trigger when AI test files are committed to any branch
   push:
     paths:
       - "service-test/src/test/java/fprtckt/ai-generated/**"
 
 jobs:
-  run-ai-tests:
+  trigger-existing-ci:
     runs-on: ubuntu-latest
     permissions:
       contents: read
       checks: write
       issues: write
       pull-requests: write
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          # For workflow_dispatch: checkout the specific SHA
-          # For push: use the branch ref directly
-          ref: ${{ inputs.head_sha || github.sha }}
-
-      - name: Set up Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: "temurin"
-          java-version: "21"
-
-      - name: Cache Gradle
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*') }}
-
-      - name: Run AI-generated Karate tests
-        id: run-tests
-        working-directory: service-test
-        env:
-          KARATE_ENV: stg
-        shell: bash
-        run: |
-          set +e
-          ./gradlew test \
-            -Dkarate.env=stg \
-            -Dkarate.tag="@ai-generated" \
-            --no-daemon \
-            --info 2>&1 | tee gradle-output.txt
-          EXIT_CODE=${PIPESTATUS[0]}
-          set -e
-          echo "exit_code=$EXIT_CODE" >> $GITHUB_OUTPUT
-
-          # Check if AI test files exist but no results — likely a tagging/setup issue
-          AI_FILES=$(find src/test/java/fprtckt/ai-generated -name "*.feature" 2>/dev/null | wc -l)
-          echo "ai_feature_files=$AI_FILES" >> $GITHUB_OUTPUT
-
-      - name: Upload test results
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ai-test-results-pr-${{ inputs.pr_number || 'push' }}
-          path: |
-            service-test/build/karate-reports/
-            service-test/build/test-results/
-          retention-days: 7
-          if-no-files-found: ignore
-
-      - name: Parse and report results
-        if: always()
+      - name: Determine PR number
+        id: pr-info
         uses: actions/github-script@v7
         with:
           script: |
-            const fs = require('fs');
-            const path = require('path');
+            let prNumber = '${{ inputs.pr_number }}';
+            let headSha = '${{ inputs.head_sha || github.sha }}';
 
-            const exitCode = parseInt('${{ steps.run-tests.outputs.exit_code }}' || '1');
-            const aiFiles = parseInt('${{ steps.run-tests.outputs.ai_feature_files }}' || '0');
-            const headSha = '${{ inputs.head_sha || github.sha }}';
-
-            // Find junit XML
-            const reportsDir = 'service-test/build/test-results/test';
-            let total = 0, passed = 0, failed = 0;
-
-            if (fs.existsSync(reportsDir)) {
-              const files = fs.readdirSync(reportsDir).filter(f => f.endsWith('.xml'));
-              for (const file of files) {
-                const content = fs.readFileSync(path.join(reportsDir, file), 'utf8');
-                const tests = content.match(/tests="(\d+)"/);
-                const failures = content.match(/failures="(\d+)"/);
-                const errors = content.match(/errors="(\d+)"/);
-                if (tests) total += parseInt(tests[1]);
-                if (failures) failed += parseInt(failures[1]);
-                if (errors) failed += parseInt(errors[1]);
+            if (!prNumber || prNumber === '') {
+              // For push events: find the PR associated with this branch
+              const branch = context.ref.replace('refs/heads/', '');
+              const { data: prs } = await github.rest.pulls.list({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                head: `${context.repo.owner}:${branch}`,
+                state: 'open'
+              });
+              if (prs.length > 0) {
+                prNumber = String(prs[0].number);
+                headSha = prs[0].head.sha;
+                core.info(`Found PR #${prNumber} for branch ${branch}`);
+              } else {
+                core.info(`No open PR found for branch ${branch}, skipping`);
+                prNumber = '0';
               }
-              passed = total - failed;
             }
+            core.setOutput('pr_number', prNumber);
+            core.setOutput('head_sha', headSha);
 
-            // Determine conclusion — incorporate Gradle exit code
-            let conclusion, title;
-            if (exitCode !== 0 && total === 0 && aiFiles > 0) {
-              // AI feature files exist but Gradle failed before producing results
-              conclusion = 'failure';
-              title = `⚠️ AI tests found (${aiFiles} .feature files) but Gradle failed (exit ${exitCode}) — check @ai-generated tag setup`;
-            } else if (exitCode !== 0 && total === 0) {
-              conclusion = 'failure';
-              title = `❌ Gradle failed with exit code ${exitCode} — no test results produced`;
-            } else if (total === 0) {
-              conclusion = 'neutral';
-              title = '⚠️ No AI test scenarios found';
-            } else if (failed === 0 && exitCode === 0) {
-              conclusion = 'success';
-              title = `✅ AI Tests: ${passed}/${total} passed`;
-            } else {
-              conclusion = 'failure';
-              title = `❌ AI Tests: ${passed}/${total} passed, ${failed} failed`;
-            }
-
-            // Create Check Run attached to the correct SHA
+      - name: Create pending Check Run
+        if: steps.pr-info.outputs.pr_number != '0'
+        uses: actions/github-script@v7
+        with:
+          script: |
             await github.rest.checks.create({
               owner: context.repo.owner,
               repo: context.repo.repo,
               name: 'AI Integration Test',
-              head_sha: headSha,
-              status: 'completed',
-              conclusion: conclusion,
-              completed_at: new Date().toISOString(),
+              head_sha: '${{ steps.pr-info.outputs.head_sha }}',
+              status: 'in_progress',
+              started_at: new Date().toISOString(),
               output: {
-                title: title,
+                title: '🔄 AI tests triggered — waiting for CI',
                 summary: [
-                  '## AI-Generated Test Results\n',
-                  '| Metric | Value |',
-                  '|--------|-------|',
-                  `| Total | ${total} |`,
-                  `| Passed | ${passed} |`,
-                  `| Failed | ${failed} |`,
-                  `| Gradle exit | ${exitCode} |`,
-                  `| PR | #${{ inputs.pr_number || 'N/A' }} |`,
-                ].join('\n'),
+                  '## AI-Generated Tests\n',
+                  'AI-generated test files detected. The existing CI infrastructure ',
+                  '(ECS-based service test) has been triggered to run all `@fprtckt` tests ',
+                  'including AI-generated ones (`@ai-generated`).\n\n',
+                  'Check the **PR Inter Service Test** status for results.',
+                ].join(''),
               }
             });
 
-            // Comment on PR
-            const prNumber = parseInt('${{ inputs.pr_number || 0 }}');
-            if (prNumber > 0) {
-              await github.rest.issues.createComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: prNumber,
-                body: `### ${title}\n\n` +
-                  `| Metric | Value |\n|--------|-------|\n| Total | ${total} |\n| Passed | ${passed} |\n| Failed | ${failed} |\n\n` +
-                  `[View full results](${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId})`
-              });
-            }
+      - name: Trigger existing CI via gatekeeper/test
+        if: steps.pr-info.outputs.pr_number != '0'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const prNumber = parseInt('${{ steps.pr-info.outputs.pr_number }}');
+            // Post gatekeeper/test comment to trigger the existing CI
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: prNumber,
+              body: 'gatekeeper/test\n\n_Triggered automatically by AI Test Gen after committing generated test files._'
+            });
+            core.info(`Posted gatekeeper/test on PR #${prNumber}`);
+
+      - name: Post status comment on PR
+        if: steps.pr-info.outputs.pr_number != '0'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const prNumber = parseInt('${{ steps.pr-info.outputs.pr_number }}');
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: prNumber,
+              body: [
+                '### 🧪 AI-Generated Tests Committed\n',
+                'Test files have been committed to this PR. The service test CI has been ',
+                'triggered to run all tests (including AI-generated ones) in the staging environment.\n\n',
+                '**What to expect:**\n',
+                '- The **PR Inter Service Test** check will show overall results\n',
+                '- AI-generated scenarios are tagged `@ai-generated` within the regular test run\n',
+                '- Check the Karate report for individual scenario results\n',
+              ].join('')
+            });

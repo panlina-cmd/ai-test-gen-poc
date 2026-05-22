@@ -37,28 +37,38 @@ def convert_spec_to_karate(spec: dict[str, Any], *, pr_number: int) -> dict[str,
     for i, scenario in enumerate(scenarios):
         refs: list[str] = []
         for j, step in enumerate(scenario.get("steps", [])):
+            # Support both formats: seed-based and api_call-based
+            api_call = step.get("api_call", {})
             seed_id = step.get("seed")
-            if not seed_id or seed_id not in seed_map:
+            inline_body = api_call.get("body")
+
+            if seed_id and seed_id in seed_map:
+                seed = seed_map[seed_id]
+                request_body = seed.get("request_body")
+                if not request_body:
+                    refs.append("")
+                    continue
+
+                try:
+                    body_dict = json.loads(request_body) if isinstance(request_body, str) else deepcopy(request_body)
+                except (json.JSONDecodeError, TypeError):
+                    body_dict = {"raw": request_body}
+
+                mutations = step.get("mutations", [])
+                for mutation in mutations:
+                    _apply_mutation(body_dict, mutation)
+            elif inline_body:
+                # api_call format with inline body
+                try:
+                    body_dict = json.loads(inline_body) if isinstance(inline_body, str) else deepcopy(inline_body)
+                except (json.JSONDecodeError, TypeError):
+                    body_dict = {"raw": inline_body}
+            else:
                 refs.append("")
                 continue
 
-            seed = seed_map[seed_id]
-            request_body = seed.get("request_body")
-            if not request_body:
-                refs.append("")
-                continue
-
-            # Apply mutations to create scenario-specific request
-            try:
-                body_dict = json.loads(request_body) if isinstance(request_body, str) else deepcopy(request_body)
-            except (json.JSONDecodeError, TypeError):
-                body_dict = {"raw": request_body}
-
-            mutations = step.get("mutations", [])
-            for mutation in mutations:
-                _apply_mutation(body_dict, mutation)
-
-            scenario_slug = _slugify(scenario.get("name", f"scenario_{i}"))
+            scenario_name = scenario.get("name", scenario.get("intent", f"scenario_{i}"))
+            scenario_slug = _slugify(scenario_name)
             filename = f"request_{scenario_slug}.json"
             rel_path = f"{base_dir}/data/{filename}"
 
@@ -140,25 +150,30 @@ def _render_feature(
     # Scenarios
     for i, scenario in enumerate(scenarios):
         intent = scenario.get("intent", "verify_requirement")
-        intent_tag = f"@{intent.replace('_', '-')}"
+        name = scenario.get("name", scenario.get("intent", f"Scenario {i+1}"))
+        intent_tag = f"@{intent.replace('_', '-').replace(' ', '-').lower()}" if not intent.startswith("@") else intent
         lines.append(f"  {intent_tag}")
-        lines.append(f"  Scenario: {scenario['name']}")
+        lines.append(f"  Scenario: {name}")
 
         steps = scenario.get("steps", [])
         data_refs = scenario_data_refs[i] if i < len(scenario_data_refs) else []
 
         for j, step in enumerate(steps):
             ref = data_refs[j] if j < len(data_refs) else ""
-            method = step.get("method", "POST")
+
+            # Support both formats: {seed, mutations} and {api_call: {endpoint, method, body}}
+            api_call = step.get("api_call", {})
+            method = step.get("method", api_call.get("method", "POST"))
+            step_endpoint = step.get("endpoint", api_call.get("endpoint", ""))
+            inline_body = api_call.get("body")
 
             if ref:
-                lines.append(f"    * def request = read('{ref}')")
-                lines.append(f"    Given request request")
+                lines.append(f"    * def reqBody = read('{ref}')")
+                lines.append(f"    Given request reqBody")
             else:
                 lines.append(f"    Given request {{}}")
 
             # Override path if different from background
-            step_endpoint = step.get("endpoint", "")
             if step_endpoint and step_endpoint != endpoint:
                 lines.append(f"    * path '{step_endpoint}'")
 
@@ -166,24 +181,63 @@ def _render_feature(
 
         # Assertions
         for assertion in scenario.get("assertions", []):
-            atype = assertion.get("type", "")
-            if atype == "status":
-                lines.append(f"    Then status {assertion.get('expected', 200)}")
-            elif atype == "jsonpath":
-                path = assertion.get("path", "$.unknown")
-                expected = assertion.get("expected", "")
-                if isinstance(expected, str) and expected.startswith(">"):
-                    lines.append(f"    And match response.{_jsonpath_to_karate(path)} {expected}")
+            # Support both flat format {type, path, expected} and layered {L1: {...}, L2: {...}}
+            if isinstance(assertion, dict):
+                atype = assertion.get("type", "")
+                if atype:
+                    # Flat format
+                    _render_flat_assertion(lines, assertion)
                 else:
-                    lines.append(f"    And match response.{_jsonpath_to_karate(path)} == {_format_expected(expected)}")
-            elif atype == "schema":
-                lines.append(f"    And match response == '#object'")
-            elif atype == "snapshot":
-                lines.append(f"    # Snapshot assertion (manual baseline needed)")
+                    # Layered format: {L1: {status_code: 200}, L2: {jsonpath: ...}}
+                    for level, spec_val in assertion.items():
+                        if not isinstance(spec_val, dict):
+                            continue
+                        if "status_code" in spec_val:
+                            lines.append(f"    Then status {spec_val['status_code']}")
+                        elif "jsonpath" in spec_val:
+                            jp = spec_val["jsonpath"]
+                            comparator = spec_val.get("comparator", "equals")
+                            expected = spec_val.get("expected_value")
+                            karate_path = re.sub(r"^\$\.?", "", jp)
+                            if comparator == "equals":
+                                lines.append(f"    And match response.{karate_path} == {_format_expected(expected)}")
+                            elif comparator == "not_equals":
+                                lines.append(f"    And match response.{karate_path} != {_format_expected(expected)}")
+                            elif comparator in ("greater_than", "gt"):
+                                lines.append(f"    And assert response.{karate_path} > {expected}")
+                            elif comparator in ("less_than", "lt"):
+                                lines.append(f"    And assert response.{karate_path} < {expected}")
+                            elif comparator == "contains":
+                                lines.append(f"    And match response.{karate_path} contains {_format_expected(expected)}")
+                        elif "log_match" in spec_val:
+                            for log_entry in spec_val["log_match"]:
+                                pattern = log_entry.get("pattern", "")
+                                should_exist = log_entry.get("should_exist", True)
+                                comment = "should appear" if should_exist else "should NOT appear"
+                                lines.append(f"    # Log assertion: '{pattern}' {comment} in logs")
 
         lines.append("")
 
     return "\n".join(lines)
+
+
+def _render_flat_assertion(lines: list[str], assertion: dict) -> None:
+    """Render a flat-format assertion {type, path/expected}."""
+    atype = assertion.get("type", "")
+    if atype == "status":
+        lines.append(f"    Then status {assertion.get('expected', 200)}")
+    elif atype == "jsonpath":
+        path = assertion.get("path", "$.unknown")
+        expected = assertion.get("expected", "")
+        karate_path = re.sub(r"^\$\.?", "", path)
+        if isinstance(expected, str) and expected.startswith(">"):
+            lines.append(f"    And match response.{karate_path} {expected}")
+        else:
+            lines.append(f"    And match response.{karate_path} == {_format_expected(expected)}")
+    elif atype == "schema":
+        lines.append(f"    And match response == '#object'")
+    elif atype == "snapshot":
+        lines.append(f"    # Snapshot assertion (manual baseline needed)")
 
 
 def _extract_endpoint_name(seeds: list[dict], scenarios: list[dict]) -> str:
@@ -195,7 +249,7 @@ def _extract_endpoint_name(seeds: list[dict], scenarios: list[dict]) -> str:
             return parts[-1] if parts else "test"
     for scenario in scenarios:
         for step in scenario.get("steps", []):
-            ep = step.get("endpoint", "")
+            ep = step.get("endpoint", "") or step.get("api_call", {}).get("endpoint", "")
             if ep:
                 parts = ep.rstrip("/").split("/")
                 return parts[-1] if parts else "test"
@@ -207,7 +261,7 @@ def _find_primary_endpoint(scenarios: list[dict]) -> str:
     endpoints: dict[str, int] = {}
     for s in scenarios:
         for step in s.get("steps", []):
-            ep = step.get("endpoint", "")
+            ep = step.get("endpoint", "") or step.get("api_call", {}).get("endpoint", "")
             if ep:
                 endpoints[ep] = endpoints.get(ep, 0) + 1
     if not endpoints:
