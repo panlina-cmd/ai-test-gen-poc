@@ -4,60 +4,39 @@ These files should be added to `fpr-fprtckt` to enable the full AI test generati
 
 ## Setup Steps
 
-### 1. Create GitHub PATs
+### 1. Create GitHub PAT
 
-需要创建 **2 个** Fine-grained Personal Access Token：
+由于 `ai-test-gen-poc` 在个人名下、`fpr-fprtckt` 在 traveloka org 下，fine-grained PAT 无法跨 owner 使用。
+**POC 阶段用一个 Classic PAT 即可**，同时覆盖两个 repo。
 
-#### Token A: `AI_TEST_GEN_PAT`（放在 fpr-fprtckt repo 的 secret 里）
+#### 创建 Classic PAT
 
-用途：fpr-fprtckt 的 workflow 通过这个 token 调用 ai-test-gen-poc 的 workflow_dispatch
-
-创建步骤：
-1. 打开 https://github.com/settings/tokens?type=beta （GitHub → Settings → Developer settings → Personal access tokens → Fine-grained tokens）
-2. 点击 **"Generate new token"**
+1. 打开 https://github.com/settings/tokens （选 **Tokens (classic)** 标签）
+2. 点击 **"Generate new token"** → 选 classic
 3. 填写：
-   - Token name: `AI_TEST_GEN_PAT`
-   - Expiration: 90 days（或按需）
-   - Resource owner: `traveloka`
-4. **Repository access** → 选 "Only select repositories" → 选 `traveloka/ai-test-gen-poc`
-5. **Permissions** → Repository permissions:
-   - `Actions`: **Read and write**（这就是 actions:write）
-   - 其他全部保持 No access
-6. 点击 "Generate token"，复制 token 值
+   - Note: `ai-test-gen-poc`
+   - Expiration: 90 days
+4. **Scopes** 勾选：
+   - ✅ `repo`（Full control — 用于读写 fpr-fprtckt 的 PR/contents/checks）
+   - ✅ `workflow`（用于触发 ai-test-gen-poc 的 workflow_dispatch）
+5. 点击 "Generate token"，复制 `ghp_xxxx...` 值
+
+#### 设置 Secrets
+
+同一个 token 设到两个 repo（因为两边 workflow 都需要跨 repo 操作）：
 
 ```bash
-# 将 token 设为 fpr-fprtckt 的 secret
-gh secret set AI_TEST_GEN_PAT --repo traveloka/fpr-fprtckt --body "github_pat_xxxx..."
+# fpr-fprtckt 用这个 token 来 dispatch ai-test-gen-poc 的 workflow
+gh secret set AI_TEST_GEN_PAT --repo traveloka/fpr-fprtckt --body "ghp_xxxx..."
+
+# ai-test-gen-poc 用这个 token 来读写 fpr-fprtckt 的 PR
+gh secret set FPRTCKT_PAT --repo panlina-cmd/ai-test-gen-poc --body "ghp_xxxx..."
+
+# LLM API key（就是本地 .env 里的 LLM_API_KEY 值）
+gh secret set LLM_API_KEY --repo panlina-cmd/ai-test-gen-poc --body "your-llm-key"
 ```
 
-#### Token B: `FPRTCKT_PAT`（放在 ai-test-gen-poc repo 的 secret 里）
-
-用途：ai-test-gen-poc 的 workflow 通过这个 token 读写 fpr-fprtckt 的 PR（commit spec/feature files, 发 comment, 创建 Check Run）
-
-创建步骤：
-1. 同样在 https://github.com/settings/tokens?type=beta
-2. 填写：
-   - Token name: `FPRTCKT_PAT`
-   - Resource owner: `traveloka`
-3. **Repository access** → "Only select repositories" → 选 `traveloka/fpr-fprtckt`
-4. **Permissions** → Repository permissions:
-   - `Contents`: **Read and write**（commit files 到 PR branch）
-   - `Pull requests`: **Read and write**（发 PR comment）
-   - `Checks`: **Read and write**（创建 Check Run 卡片）
-   - 其他保持 No access
-5. Generate token
-
-```bash
-# 将 token 设为 ai-test-gen-poc 的 secret
-gh secret set FPRTCKT_PAT --repo traveloka/ai-test-gen-poc --body "github_pat_xxxx..."
-```
-
-#### Token C: `LLM_API_KEY`（放在 ai-test-gen-poc repo 的 secret 里）
-
-```bash
-# 就是本地 .env 里的 LLM_API_KEY 值
-gh secret set LLM_API_KEY --repo traveloka/ai-test-gen-poc --body "your-llm-key"
-```
+> **注意**：等 POC 验证完毕后再考虑把 repo transfer 到 traveloka org。
 
 ### 2. Copy Workflow Files
 

@@ -7,6 +7,11 @@ on:
       - "**.java"
       - "**.kt"
 
+# ⚠️ CONFIGURE: Change this to match your ai-test-gen-poc repo owner
+env:
+  AI_TEST_GEN_OWNER: "panlina-cmd"  # GitHub username that owns ai-test-gen-poc
+  AI_TEST_GEN_REPO: "ai-test-gen-poc"
+
 jobs:
   trigger-ai-agent:
     runs-on: ubuntu-latest
@@ -19,8 +24,8 @@ jobs:
           github-token: ${{ secrets.AI_TEST_GEN_PAT }}
           script: |
             await github.rest.actions.createWorkflowDispatch({
-              owner: 'traveloka',
-              repo: 'ai-test-gen-poc',
+              owner: process.env.AI_TEST_GEN_OWNER,
+              repo: process.env.AI_TEST_GEN_REPO,
               workflow_id: 'flow-a-generate-spec.yml',
               ref: 'main',
               inputs: {
