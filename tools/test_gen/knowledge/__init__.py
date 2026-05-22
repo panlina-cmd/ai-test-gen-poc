@@ -251,6 +251,72 @@ ENDPOINTS = [
         ],
         "test_relevance": "LOW",
     },
+    {
+        "id": 11,
+        "name": "联程票价计算 (Connecting Fare - Legacy)",
+        "method": "POST",
+        "path": "/calculate/connecting",
+        "category": "core_computation",
+        "description": "联程票价计算（旧版入口）— 不含 agentfare 后缀",
+        "layers": [
+            "PricingCalculateListConnectingFareServiceApi",
+            "PricingCalculateListConnectingFareServiceControllerImpl",
+            "→ Reuses core internal service",
+        ],
+        "test_relevance": "HIGH — has wiremock seeds available",
+    },
+    {
+        "id": 12,
+        "name": "捆绑定价计算 (Bundling Pricing)",
+        "method": "POST",
+        "path": "/calculate/bundling",
+        "category": "core_computation",
+        "description": "捆绑产品定价计算 — 计算附加产品（保险、行李等）的打包价格",
+        "layers": [
+            "PricingCalculateBundlingApi",
+            "PricingCalculateBundlingController",
+            "PricingCalculateBundlingService",
+        ],
+        "test_relevance": "MEDIUM — has wiremock seeds available",
+    },
+    {
+        "id": 13,
+        "name": "基础库存票价计算 (Ticket Option Basic Inventory)",
+        "method": "POST",
+        "path": "/calculate/ticket-option-basic-inventory",
+        "category": "core_computation",
+        "description": "基础库存票价选项计算",
+        "layers": [
+            "TicketOptionBasicInventoryApi",
+            "TicketOptionBasicInventoryController",
+            "TicketOptionBasicInventoryService",
+        ],
+        "test_relevance": "MEDIUM — has wiremock seeds available",
+    },
+    {
+        "id": 14,
+        "name": "NC规则定价计算 (NC Rules Calc)",
+        "method": "POST",
+        "path": "/pricing/ncrules/calc",
+        "category": "core_computation",
+        "description": "NC (Non-Comissionable) 规则定价计算 — 独立的规则匹配计算入口",
+        "layers": [
+            "PricingNcRulesCalcApi",
+            "PricingNcRulesCalcController",
+            "PricingNcRulesCalcService",
+        ],
+        "test_relevance": "HIGH — has wiremock seeds available, core NC pricing logic",
+    },
+]
+
+# Endpoints that have real wiremock seed data available
+ENDPOINTS_WITH_SEEDS = [
+    "/calculate/connecting/agentfare",
+    "/calculate/connecting",
+    "/calculate/bundling",
+    "/calculate/ticket-option-basic-inventory",
+    "/pricing/ncrules/calc",
+    "/pricing/recalculate",
 ]
 
 # Data storage architecture
@@ -297,11 +363,12 @@ def get_endpoint_context(endpoint_filter: str = "") -> str:
     """Get structured endpoint context, optionally filtered."""
     if not endpoint_filter:
         # Return overview of all endpoints
-        lines = ["## fprtckt Service Endpoints (10 APIs, 37 HTTP endpoints)\n"]
+        lines = ["## fprtckt Service Endpoints (14 APIs, 37+ HTTP endpoints)\n"]
         for ep in ENDPOINTS:
+            seed_marker = " ⭐HAS_SEEDS" if ep["path"] in ENDPOINTS_WITH_SEEDS else ""
             lines.append(
                 f"- **#{ep['id']} {ep['name']}**: `{ep['method']} {ep['path']}` "
-                f"[{ep['category']}] relevance={ep.get('test_relevance', 'MEDIUM')}"
+                f"[{ep['category']}] relevance={ep.get('test_relevance', 'MEDIUM')}{seed_marker}"
             )
         return "\n".join(lines)
 

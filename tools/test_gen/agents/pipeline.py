@@ -82,17 +82,32 @@ def get_service_knowledge() -> str:
 
 def planner_agent(state: PipelineState) -> dict:
     """Analyze input and create execution plan."""
+    # Build explicit endpoint list for the planner
+    from ..knowledge import ENDPOINTS as _ENDPOINTS, ENDPOINTS_WITH_SEEDS
+    endpoint_list = "\n".join(
+        f"  - {ep['method']} {ep['path']} — {ep['name']} (relevance: {ep.get('test_relevance', 'MEDIUM')})"
+        + (" ⭐ HAS SEED DATA" if ep['path'] in ENDPOINTS_WITH_SEEDS else "")
+        for ep in _ENDPOINTS
+    )
+
     system = f"""You are a Test Planning Agent for the fprtckt (Flight Pricing) service.
 Your job: analyze the input and produce a JSON plan.
 
 {get_service_knowledge()}
 
+## VALID ENDPOINTS — you MUST pick target_endpoints ONLY from this list:
+{endpoint_list}
+
+⭐ = Has real wiremock seed data. Prefer these endpoints for test generation as they enable exact-value assertions.
+
 Output JSON with:
 - mode: "feature" | "regression" | "shadow_comparison"
-- target_endpoints: list of affected API endpoints
+- target_endpoints: list of affected API endpoint paths from the list above (use exact paths)
 - context_needs: what context to gather ["code", "seeds", "feature_controls", "call_chain", "apm"]
 - generation_strategy: "boundary_equivalence" | "risk_based" | "shadow_diff"
 - priority_areas: list of high-risk areas to focus testing on
+
+IMPORTANT: target_endpoints MUST be exact paths from the list above. Do NOT invent endpoints.
 """
     
     user = f"""Analyze this input and create a test generation plan:
@@ -107,7 +122,15 @@ Return strict JSON only."""
     try:
         plan = json.loads(response)
     except json.JSONDecodeError:
-        plan = {"mode": "feature", "target_endpoints": ["/v2/calculate"], "context_needs": ["code", "seeds"]}
+        plan = {"mode": "feature", "target_endpoints": ["/calculate/connecting/agentfare"], "context_needs": ["code", "seeds"]}
+    
+    # Validate target_endpoints against known paths
+    valid_paths = {ep["path"] for ep in _ENDPOINTS}
+    filtered = [ep for ep in plan.get("target_endpoints", []) if ep in valid_paths]
+    if not filtered:
+        # Default to core endpoint
+        filtered = ["/calculate/connecting/agentfare"]
+    plan["target_endpoints"] = filtered
     
     # Build detailed progress message
     endpoints = plan.get("target_endpoints", [])
