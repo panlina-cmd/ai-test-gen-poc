@@ -41,6 +41,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.FPRTCKT_PAT }}
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LLM_API_URL: "https://genai.stg.tvlk-data.com/chat/completions"
           LLM_MODEL: gemini-2.5-flash
           POC_GITHUB_REPO: ${{ inputs.repo }}
         run: |
