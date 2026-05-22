@@ -624,6 +624,7 @@ HELP_TEXT = (
     "- `@testgen genspec --prd <Lark URL>` — generate tests from PRD\n"
     "- `@testgen genspec --prd <URL> --design <URL>` — PRD + tech design\n"
     "- `@testgen genspec --prd <URL> --design <URL> --pr <URL>` — all sources\n"
+    "- `@testgen genspec --engine copilot --prd <URL> --design <URL> --pr <URL>` — use Copilot CLI\n"
     "- `@testgen genspec <free text>` — generate from description\n"
     "\n"
     "**── Iterate ──**\n"
@@ -737,15 +738,24 @@ def dispatch(
             
             # Parse multiple --flags from raw_arg
             sources = {}
-            flags = re.split(r'--(prd|pr|design|tech|context)\s+', raw_arg)
+            engine = "gemini"  # default engine
+            flags = re.split(r'--(prd|pr|design|tech|context|engine)\s+', raw_arg)
             
             if len(flags) >= 3:
                 i = 1
                 while i < len(flags) - 1:
                     key = flags[i]
                     value = flags[i + 1].strip()
-                    normalized_key = "design" if key == "tech" else key
-                    sources[normalized_key] = value
+                    if key == "engine":
+                        engine = value.split()[0].lower()  # take first word only
+                        # Remaining text after engine value goes back to sources
+                        remainder = value[len(engine):].strip()
+                        if remainder:
+                            sources.setdefault("text", "")
+                            sources["text"] += " " + remainder
+                    else:
+                        normalized_key = "design" if key == "tech" else key
+                        sources[normalized_key] = value
                     i += 2
                 if flags[0].strip():
                     sources["text"] = flags[0].strip()
@@ -786,12 +796,15 @@ def dispatch(
                 message_id=message_id,
                 im_client=im_client,
                 thread_id=thread_id,
+                engine=engine,
             )
             
+            engine_label = "🧑‍💻 Copilot CLI" if engine == "copilot" else "🤖 Gemini"
             source_labels = [f"`--{k}`: {v[:60]}..." for k, v in sources.items()]
             return Reply(
                 text=(
-                    "🤖 **Pipeline Launched** → will auto-create PR\n\n"
+                    f"{engine_label} **Pipeline Launched** → will auto-create PR\n\n"
+                    f"Engine: `{engine}`\n"
                     f"Mode: `{trigger_type}`\n"
                     f"Sources ({len(sources)}):\n"
                     + "\n".join(f"  • {lbl}" for lbl in source_labels) + "\n\n"

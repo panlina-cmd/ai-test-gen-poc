@@ -4,16 +4,22 @@ Provides the `genspec` command that runs the multi-agent pipeline
 with real-time progress updates sent back to Lark, then auto-creates
 a PR in fpr-fprtckt with the generated Karate tests.
 
+Supports two engines:
+  - "gemini" (default): LangGraph multi-agent pipeline with Gemini API
+  - "copilot": GitHub Copilot CLI with testgen-fprtckt skill
+
 Usage in Lark chat:
     @testgen genspec --prd <lark_doc_url>
     @testgen genspec --prd <url> --design <url>
     @testgen genspec --prd <url> --design <url> --pr <url>
+    @testgen genspec --engine copilot --pr <pr_url>
     @testgen genspec <free text description>
 """
 from __future__ import annotations
 
 import json
 import logging
+import os
 import shutil
 import subprocess
 import tempfile
@@ -37,16 +43,25 @@ def run_agent_pipeline_async(
     message_id: str,
     im_client: Any,
     thread_id: str = "",
+    engine: str = "gemini",
 ) -> None:
-    """Run the LangGraph pipeline in a background thread with Lark progress updates.
+    """Run test generation pipeline in a background thread with Lark progress updates.
+    
+    Args:
+        engine: "gemini" (LangGraph pipeline) or "copilot" (Copilot CLI).
     
     After generating the YAML spec, automatically:
     1. Converts spec to Karate .feature + JSON data files
     2. Creates a new PR in fpr-fprtckt with the generated tests
     3. Stores run state for later `refine` commands
     """
+    target = (
+        _run_copilot_cli_pipeline
+        if engine == "copilot"
+        else _run_pipeline_with_progress
+    )
     thread = threading.Thread(
-        target=_run_pipeline_with_progress,
+        target=target,
         args=(input_text, trigger_type),
         kwargs={
             "chat_id": chat_id,
@@ -194,6 +209,296 @@ def _run_pipeline_with_progress(
             im_client, chat_id, message_id,
             f"❌ **Pipeline Failed**\n\n```\n{str(exc)[:500]}\n```",
         )
+
+
+# ─────────────────────── Copilot CLI Engine ───────────────────────
+
+
+def _run_copilot_cli_pipeline(
+    input_text: str,
+    trigger_type: str,
+    *,
+    chat_id: str,
+    message_id: str,
+    im_client: Any,
+    thread_id: str = "",
+) -> None:
+    """Run Copilot CLI with testgen-fprtckt skill to generate tests.
+
+    The Copilot CLI runs non-interactively with --allow-all and produces
+    output files which are then committed as a PR.
+    """
+    try:
+        project_root = Path(__file__).resolve().parents[3]
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        work_dir = tempfile.mkdtemp(prefix="copilot-gen-")
+        output_dir = Path(work_dir) / "output"
+        output_dir.mkdir()
+
+        _send_progress(im_client, chat_id, message_id,
+                       "🧑‍💻 **Copilot CLI Engine** — Starting generation\n"
+                       f"Trigger: `{trigger_type}`\n"
+                       f"Input: {input_text[:200]}...")
+
+        # Build the prompt
+        prompt = _build_copilot_prompt(input_text, trigger_type, output_dir)
+
+        # Write prompt to file (avoids shell escaping issues with long text)
+        prompt_file = Path(work_dir) / "prompt.md"
+        prompt_file.write_text(prompt, encoding="utf-8")
+
+        session_file = Path(work_dir) / "session.md"
+        skill_dir = project_root / ".github" / "skills" / "testgen-fprtckt"
+        fprtckt_dir = Path.home() / "IdeaProjects" / "fpr-fprtckt"
+
+        # Build copilot command
+        cmd_parts = [
+            "copilot",
+            "-p", f"@file:{prompt_file}",
+            "--allow-all",
+            "--quiet",
+            "--share", str(session_file),
+        ]
+        # Add skill dir if it exists
+        if skill_dir.exists():
+            cmd_parts.extend(["--plugin-dir", str(skill_dir)])
+        # Add fpr-fprtckt source for context
+        if fprtckt_dir.exists():
+            cmd_parts.extend(["--add-dir", str(fprtckt_dir)])
+
+        _send_progress(im_client, chat_id, message_id,
+                       "⏳ Running Copilot CLI (this may take 2-5 minutes)...")
+
+        start_time = time.time()
+        result = subprocess.run(
+            cmd_parts,
+            capture_output=True,
+            text=True,
+            timeout=600,  # 10 min max
+            cwd=str(project_root),
+            env={**os.environ, "NO_COLOR": "1"},
+        )
+        elapsed = time.time() - start_time
+
+        if result.returncode != 0:
+            error_msg = result.stderr[:500] if result.stderr else result.stdout[:500]
+            _send_progress(im_client, chat_id, message_id,
+                           f"❌ Copilot CLI failed (exit {result.returncode}):\n```\n{error_msg}\n```")
+            return
+
+        _send_progress(im_client, chat_id, message_id,
+                       f"✅ Copilot CLI completed in {elapsed:.0f}s — collecting output...")
+
+        # Collect generated files from output dir
+        generated_files = _collect_copilot_output(output_dir, timestamp)
+
+        if not generated_files:
+            # Fallback: check if copilot wrote to session file
+            _send_progress(im_client, chat_id, message_id,
+                           "⚠️ No files in output dir — checking session transcript...")
+            generated_files = _extract_files_from_session(session_file, timestamp)
+
+        if not generated_files:
+            session_content = session_file.read_text() if session_file.exists() else "(no session)"
+            _send_progress(im_client, chat_id, message_id,
+                           f"❌ No test files generated.\n\n"
+                           f"Session transcript ({len(session_content)} chars) saved for debugging.")
+            return
+
+        # Create PR
+        _send_progress(im_client, chat_id, message_id,
+                       f"📝 Creating PR with {len(generated_files)} files...")
+
+        # Build spec.yaml from generated files (for consistency with gemini pipeline)
+        spec_yaml = f"# Generated by Copilot CLI at {timestamp}\n# Engine: copilot-cli\n"
+        if session_file.exists():
+            spec_yaml += f"\n# Session: see PR comment for full transcript\n"
+
+        pr_url = _create_test_pr(
+            files=generated_files,
+            spec_yaml=spec_yaml,
+            timestamp=timestamp,
+            trigger_type=f"{trigger_type} (copilot-cli)",
+            input_summary=input_text[:200],
+        )
+
+        # Store run state
+        run_state = {
+            "spec_yaml": spec_yaml,
+            "pr_url": pr_url,
+            "branch_name": f"ai-test-gen/genspec-{timestamp}",
+            "timestamp": timestamp,
+            "input_text": input_text,
+            "trigger_type": trigger_type,
+            "engine": "copilot",
+            "files": generated_files,
+            "session_file": str(session_file),
+        }
+        if thread_id:
+            _active_runs[thread_id] = run_state
+
+        feature_count = sum(1 for f in generated_files if f["path"].endswith(".feature"))
+        data_count = sum(1 for f in generated_files if f["path"].endswith(".json"))
+
+        summary = (
+            f"## ✅ Tests Generated via Copilot CLI ({elapsed:.0f}s)\n\n"
+            f"| Metric | Value |\n"
+            f"|--------|-------|\n"
+            f"| Engine | `copilot-cli` |\n"
+            f"| .feature files | {feature_count} |\n"
+            f"| Data files (.json) | {data_count} |\n"
+            f"| PR | {pr_url} |\n\n"
+            f"**Actions:**\n"
+            f"- `/refine <feedback>` — regenerate with feedback\n"
+            f"- Review and merge the PR when ready"
+        )
+        _send_progress(im_client, chat_id, message_id, summary)
+
+    except subprocess.TimeoutExpired:
+        _send_progress(im_client, chat_id, message_id,
+                       "❌ Copilot CLI timed out (10 min limit).")
+    except Exception as exc:
+        log.exception("Copilot CLI pipeline failed: %s", exc)
+        _send_progress(
+            im_client, chat_id, message_id,
+            f"❌ **Copilot CLI Failed**\n\n```\n{str(exc)[:500]}\n```",
+        )
+    finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
+
+
+def _build_copilot_prompt(input_text: str, trigger_type: str, output_dir: Path) -> str:
+    """Build the prompt sent to Copilot CLI.
+    
+    The input_text may contain structured sections:
+      [PRD] ... [Tech Design] ... [PR] ... [Additional Context] ...
+    These are parsed and included as explicit instruction sections.
+    """
+    project_root = Path(__file__).resolve().parents[3]
+    import re
+
+    # Determine PR number from input if available
+    pr_match = re.search(r'(?:PR|#)(\d+)', input_text)
+    pr_number = pr_match.group(1) if pr_match else "0"
+    pr_url_match = re.search(r'github\.com/[^/]+/[^/]+/pull/(\d+)', input_text)
+    if pr_url_match:
+        pr_number = pr_url_match.group(1)
+
+    # Resolve Lark URLs in input
+    resolved_input = _resolve_lark_urls(input_text)
+
+    # Parse structured sections from input
+    has_prd = "[PRD]" in resolved_input
+    has_design = "[Tech Design]" in resolved_input
+    has_pr = "[PR]" in resolved_input
+
+    prompt = (
+        "Use the testgen-fprtckt skill and test-master skill together.\n\n"
+        f"## Task\n\n"
+        f"Generate integration test specs. Trigger type: {trigger_type}\n\n"
+    )
+
+    # Add analysis instructions based on what sources are provided
+    if has_prd or has_design:
+        prompt += "## Analysis Strategy\n\n"
+        if has_prd:
+            prompt += (
+                "1. **Read the PRD** below — identify user-facing features, "
+                "acceptance criteria, and edge cases to test\n"
+            )
+        if has_design:
+            prompt += (
+                f"{'2' if has_prd else '1'}. **Read the Tech Design** below — identify "
+                "affected endpoints, request/response schemas, error codes, "
+                "and integration points between services\n"
+            )
+        if has_pr:
+            prompt += (
+                f"{'3' if has_prd and has_design else '2' if has_prd or has_design else '1'}. "
+                "**Read the PR diff** — identify actual code changes and map them to "
+                "the design/PRD requirements\n"
+            )
+        prompt += (
+            f"\nCombine all sources to produce comprehensive test coverage that validates "
+            f"the feature works as specified in the PRD and designed in the tech doc.\n\n"
+        )
+
+    prompt += f"## Input Sources\n\n{resolved_input}\n\n"
+
+    prompt += (
+        f"## Output Location\n\n"
+        f"Write ALL generated files to: `{output_dir}`\n"
+        f"- YAML spec: `{output_dir}/spec.yaml`\n"
+        f"- Karate features: `{output_dir}/*.feature`\n"
+        f"- Request data: `{output_dir}/data/*.json`\n\n"
+        f"## Context Sources (READ THESE)\n\n"
+        f"- Service architecture: `tools/test_gen/knowledge/fprtckt_architecture.md`\n"
+        f"- Domain context: `domain-context.yaml`\n"
+        f"- Existing test patterns: look at `wiremock-poc/mappings/` for real request/response samples\n"
+    )
+
+    if pr_number != "0":
+        prompt += (
+            f"\n## PR to analyze\n\n"
+            f"Run: `gh pr diff {pr_number} --repo traveloka/fpr-fprtckt`\n"
+            f"Also: `gh pr view {pr_number} --repo traveloka/fpr-fprtckt`\n"
+        )
+
+    return prompt
+
+
+def _collect_copilot_output(output_dir: Path, timestamp: str) -> list[dict]:
+    """Collect generated files from copilot output directory."""
+    import glob as glob_mod
+    files = []
+
+    for file_path in sorted(output_dir.rglob("*")):
+        if file_path.is_file():
+            rel_path = file_path.relative_to(output_dir)
+            # Map to service-test path
+            target_path = f"service-test/src/test/java/fprtckt/ai-generated/genspec-{timestamp}/{rel_path}"
+            files.append({
+                "path": target_path,
+                "content": file_path.read_text(encoding="utf-8"),
+            })
+
+    return files
+
+
+def _extract_files_from_session(session_file: Path, timestamp: str) -> list[dict]:
+    """Extract code blocks from Copilot CLI session transcript as fallback."""
+    if not session_file.exists():
+        return []
+
+    import re
+    content = session_file.read_text(encoding="utf-8")
+    files = []
+
+    # Look for ```yaml or ```gherkin code blocks with file-like content
+    pattern = re.compile(
+        r'```(?:yaml|gherkin|karate|json)\s*\n(.*?)```',
+        re.DOTALL,
+    )
+    for i, match in enumerate(pattern.finditer(content)):
+        block = match.group(1).strip()
+        if not block:
+            continue
+
+        # Determine file extension from content
+        if block.startswith("Feature:") or "Scenario:" in block:
+            ext = ".feature"
+            name = f"test_{i}"
+        elif block.startswith("{"):
+            ext = ".json"
+            name = f"data_{i}"
+        else:
+            ext = ".yaml"
+            name = f"spec_{i}" if i == 0 else f"part_{i}"
+
+        target = f"service-test/src/test/java/fprtckt/ai-generated/genspec-{timestamp}/{name}{ext}"
+        files.append({"path": target, "content": block})
+
+    return files
 
 
 def refine_and_update_pr(
@@ -373,11 +678,11 @@ def _create_test_pr(
     work_dir = tempfile.mkdtemp(prefix="genspec-pr-")
     
     try:
-        # Clone (shallow)
-        run(f"gh repo clone {REPO} {work_dir}/repo -- --depth=1")
+        # Clone (no shallow — shallow clone causes PR creation failures on GitHub)
+        run(f"gh repo clone {REPO} {work_dir}/repo")
         repo_dir = f"{work_dir}/repo"
         
-        # Create branch
+        # Create branch from main
         run(f"git checkout -b {branch_name}", cwd=repo_dir)
         
         # Write all files
@@ -403,8 +708,8 @@ def _create_test_pr(
         commit_msg_file.write_text(commit_msg, encoding="utf-8")
         run(f'git commit -F {commit_msg_file}', cwd=repo_dir)
         
-        # Push
-        run(f"git push origin {branch_name}", cwd=repo_dir)
+        # Push (set upstream)
+        run(f"git push -u origin {branch_name}", cwd=repo_dir)
         
         # Create PR — use --body-file to avoid shell escaping issues and timeouts
         file_list = "\n".join(f"- `{f['path']}`" for f in files)
@@ -421,7 +726,7 @@ def _create_test_pr(
         body_file.write_text(pr_body, encoding="utf-8")
         
         pr_url = run(
-            f'gh pr create --repo {REPO} --base main --head {branch_name} '
+            f'gh pr create --repo {REPO} --base master --head {branch_name} '
             f'--title "feat(test): AI-generated tests ({timestamp})" '
             f'--body-file {body_file} --draft',
             cwd=repo_dir,
@@ -445,7 +750,7 @@ def _update_pr_branch(branch_name: str, files: list[dict], spec_yaml: str, feedb
     work_dir = tempfile.mkdtemp(prefix="genspec-refine-")
     
     try:
-        run(f"gh repo clone {REPO} {work_dir}/repo -- --depth=1 --branch {branch_name}")
+        run(f"gh repo clone {REPO} {work_dir}/repo -- --branch {branch_name}")
         repo_dir = f"{work_dir}/repo"
         
         # Remove old ai-generated files and write new ones
