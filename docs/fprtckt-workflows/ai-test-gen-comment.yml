@@ -53,6 +53,10 @@ jobs:
 
       - name: Dispatch to AI Test Gen
         uses: actions/github-script@v7
+        env:
+          PARSED_PR_NUMBER: ${{ steps.parse.outputs.pr_number }}
+          PARSED_COMMAND: ${{ steps.parse.outputs.command }}
+          PARSED_FEEDBACK: ${{ steps.parse.outputs.feedback }}
         with:
           github-token: ${{ secrets.AI_TEST_GEN_PAT }}
           script: |
@@ -62,9 +66,9 @@ jobs:
               workflow_id: 'flow-a-on-comment.yml',
               ref: 'main',
               inputs: {
-                pr_number: '${{ steps.parse.outputs.pr_number }}',
-                command: '${{ steps.parse.outputs.command }}',
-                feedback: '${{ steps.parse.outputs.feedback }}',
+                pr_number: process.env.PARSED_PR_NUMBER,
+                command: process.env.PARSED_COMMAND,
+                feedback: process.env.PARSED_FEEDBACK,
                 repo: context.payload.repository.full_name
               }
             })
