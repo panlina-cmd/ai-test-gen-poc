@@ -55,11 +55,12 @@ def run_agent_pipeline_async(
     2. Creates a new PR in fpr-fprtckt with the generated tests
     3. Stores run state for later `refine` commands
     """
-    target = (
-        _run_copilot_cli_pipeline
-        if engine == "copilot"
-        else _run_pipeline_with_progress
-    )
+    if engine == "copilot-agent":
+        target = _run_copilot_agent_pipeline
+    elif engine == "copilot":
+        target = _run_copilot_cli_pipeline
+    else:
+        target = _run_pipeline_with_progress
     thread = threading.Thread(
         target=target,
         args=(input_text, trigger_type),
@@ -209,6 +210,138 @@ def _run_pipeline_with_progress(
             im_client, chat_id, message_id,
             f"❌ **Pipeline Failed**\n\n```\n{str(exc)[:500]}\n```",
         )
+
+
+# ─────────────────────── Copilot Agent Engine (via GitHub Issue) ───────────────────────
+
+
+def _run_copilot_agent_pipeline(
+    input_text: str,
+    trigger_type: str,
+    *,
+    chat_id: str,
+    message_id: str,
+    im_client: Any,
+    thread_id: str = "",
+) -> None:
+    """Create a GitHub issue in the target repo to trigger Copilot coding agent.
+
+    The target repo has a workflow that auto-assigns copilot-swe-agent[bot]
+    when issues have labels [auto-testgen, agent:copilot].
+    Copilot agent then reads the issue body, uses the testgen-fprtckt skill,
+    and creates a PR with generated tests.
+    """
+    try:
+        _send_progress(im_client, chat_id, message_id,
+                       "🤖 **Copilot Agent Engine** — Creating issue for Copilot coding agent\n"
+                       f"Target repo: `{REPO}`")
+
+        # Resolve Lark URLs to actual content
+        resolved_input = _resolve_lark_urls(input_text)
+
+        # Determine target endpoint from input
+        from ..knowledge import ENDPOINTS, ENDPOINTS_WITH_SEEDS
+        endpoint = "/calculate/connecting/agentfare"  # default
+        input_lower = resolved_input.lower()
+        for ep in ENDPOINTS:
+            if ep["path"].lower() in input_lower or ep["name"].lower() in input_lower:
+                endpoint = ep["path"]
+                break
+
+        # Build issue body with full context
+        issue_body = _build_copilot_agent_issue_body(resolved_input, trigger_type, endpoint)
+
+        # Create issue via gh CLI
+        import subprocess
+        title = f"[AI TestGen] Generate tests for {endpoint} ({trigger_type})"
+
+        result = subprocess.run(
+            ["gh", "issue", "create",
+             "--repo", REPO,
+             "--title", title,
+             "--label", "auto-testgen,agent:copilot",
+             "--body", issue_body],
+            capture_output=True, text=True, timeout=60,
+        )
+
+        if result.returncode != 0:
+            _send_progress(im_client, chat_id, message_id,
+                           f"❌ Failed to create issue:\n```\n{result.stderr[:300]}\n```")
+            return
+
+        issue_url = result.stdout.strip()
+        _send_progress(im_client, chat_id, message_id,
+                       f"✅ **Issue created** → Copilot agent will auto-pick it up\n\n"
+                       f"🔗 {issue_url}\n\n"
+                       f"Copilot will read the issue, generate tests using the `testgen-fprtckt` skill, "
+                       f"and create a PR. This usually takes 5-15 minutes.")
+
+        # Store run state
+        if thread_id:
+            _active_runs[thread_id] = {
+                "spec_yaml": "",
+                "pr_url": "",
+                "issue_url": issue_url,
+                "branch_name": "",
+                "timestamp": datetime.now().strftime("%Y%m%d_%H%M%S"),
+                "input_text": input_text,
+                "trigger_type": trigger_type,
+                "engine": "copilot-agent",
+            }
+
+    except Exception as exc:
+        log.exception("Copilot agent pipeline failed")
+        _send_progress(im_client, chat_id, message_id,
+                       f"❌ Error: {exc}")
+
+
+def _build_copilot_agent_issue_body(resolved_input: str, trigger_type: str, endpoint: str) -> str:
+    """Build a rich issue body that gives Copilot agent all the context it needs."""
+    body = f"""## 🤖 AI Test Generation Request
+
+**Target Endpoint:** `{endpoint}`
+**Trigger:** `{trigger_type}`
+
+## PRD / Feature Description
+
+{resolved_input[:12000]}
+
+## Instructions
+
+Use the `testgen-fprtckt` skill (`.github/skills/testgen-fprtckt/SKILL.md`) to generate a COMPLETE test package:
+
+1. Read the PRD/description above and trace the code path for `{endpoint}`
+2. Check the code in `fpc-ticket-calc-impl/` for the handler, service, and calculator classes
+3. Identify pricing rules needed — look at existing rules in `service-test/service/fprtckt/test-infrastructure/data/localstack/s3/`
+4. Check real request samples in `wiremock-poc/mappings/` for `{endpoint}`
+5. Apply the **dimension matrix** methodology from the skill to discover test dimensions
+6. Generate ALL required artifacts:
+   - `test-flow.md` — call chain + preconditions
+   - `rules/*.json` — pricing rules for the tests
+   - `*.feature` — Karate feature file with Scenario Outline
+   - `<testCase>/request.json` — request bodies
+   - `<testCase>/expect.json` — expected responses
+   - `summary.md` — quick reference table
+7. Write files to `service-test/src/test/java/fprtckt/ai-generated/`
+
+## Context Sources (READ THESE)
+
+- Service architecture: `tools/test_gen/knowledge/fprtckt_architecture.md`
+- Domain context: `domain-context.yaml`
+- Existing test patterns: `service-test/src/test/java/fprtckt/`
+- Request samples: `wiremock-poc/mappings/` and `wiremock-poc/recordings/`
+- Reusable feature: `service-test/src/test/java/extensiveReusable.feature`
+- Rule data format: `service-test/service/fprtckt/test-infrastructure/data/localstack/s3/`
+
+## Quality Requirements
+
+- Use **Scenario Outline + Examples table** (not individual Scenarios)
+- Calculate expected values from rules (don't just assert `> 0`)
+- Generate at least: 3 positive + 2 negative + 2 boundary cases
+- Document execution order if scenarios are stateful
+- Tag features with `@fprtckt @ai-generated`
+"""
+    return body
 
 
 # ─────────────────────── Copilot CLI Engine ───────────────────────
@@ -692,7 +825,7 @@ def get_active_run(thread_id: str) -> Optional[dict]:
 # ─────────────────────── PR Creation ───────────────────────
 
 
-REPO = "traveloka/fpr-fprtckt"
+REPO = "panlina-cmd/fpr-fprtckt"
 
 
 def _create_test_pr(
