@@ -53,24 +53,24 @@ Rules are JSON files loaded from S3 (LocalStack in tests). A rule is keyed by:
 ```
 {profileGroup}.{profileType}.{productType}.{profileName}.{currency}
 ```
-Example key: `TRAVELOKA.DEFAULT.STANDALONE.DEFAULT.IDR`
+Example key pattern: `TRAVELOKA.{profileType}.{productType}.DEFAULT.{currency}`
 
-Rule structure:
+Rule structure (generic — adapt fields to the specific feature):
 ```json
 {
-  "id": "TRAVELOKA.DEFAULT.STANDALONE.DEFAULT.IDR",
+  "id": "<rule-key>",
   "profileGroup": "TRAVELOKA",
-  "profileType": "DEFAULT",
-  "productType": "STANDALONE",
+  "profileType": "<from code>",
+  "productType": "<from code>",
   "profileName": "DEFAULT",
-  "currency": "IDR",
+  "currency": "<test currency>",
   "enabled": true,
   "rules": [
     {
-      "title": "Descriptive rule name",
+      "title": "<descriptive name matching the test scenario>",
       "enabled": true,
       "conditions": {
-        "routeCriteria": [[]],
+        "routeCriteria": [["<origin>", "<destination>"]],
         "dateCriteria": [[]],
         "otherCriteria": [],
         "userProfilingCriteria": [],
@@ -80,11 +80,11 @@ Rule structure:
         "defaultTreatment": {
           "tieredRules": [
             {
-              "minPriceRange": {"code": "IDR", "value": 0.0},
-              "maxPriceRange": {"code": "IDR", "value": 999999999.0},
-              "adjustmentPctFromBaseCalculation": 1.05,
-              "adjustmentOffset": {"code": "IDR", "value": 0.0},
-              "maxMarkup": {"code": "IDR", "value": 100000.0}
+              "minPriceRange": {"code": "<currency>", "value": 0.0},
+              "maxPriceRange": {"code": "<currency>", "value": 999999999.0},
+              "adjustmentPctFromBaseCalculation": "<from design doc or code>",
+              "adjustmentOffset": {"code": "<currency>", "value": 0.0},
+              "maxMarkup": {"code": "<currency>", "value": "<from design doc>"}
             }
           ]
         }
@@ -93,6 +93,8 @@ Rule structure:
   ]
 }
 ```
+
+**IMPORTANT:** The `conditions` and `adjustment` fields vary by feature. Always check the actual code/PR for the real field names. Some features use different adjustment types (e.g., `spreadType`, `discountType`, `markupType`). Discover the actual structure from code — never copy from examples blindly.
 
 Rules are stored at:
 ```
@@ -139,65 +141,64 @@ A complete test package MUST include ALL of the following:
 Documents the test execution flow, preconditions, and call chain:
 
 ```markdown
-# Test Flow: {Feature Name}
+# Test Flow: {Feature Name from PR/PRD}
 
 ## Call Chain
-Request → TicketOptionHandler.calculateAgentFare()
-  → TicketOptionPricingService.process()
-    → TicketOptionPricingOptimizer.optimize()
-      → Redis.get(summaryTrayId) // read anchor
-      → SpreadCalculator.calculate(anchorMargin, multiplier)
-      → Redis.set(summaryTrayId, result) // write back
+Request → {Handler}.{method}()
+  → {Service}.{method}()
+    → {Component/Calculator}.{method}()
+      → {DataSource}.{operation}() // e.g., Redis, S3, downstream HTTP
+      → {Result assembly}
 
 ## Preconditions
-1. **Rule Required:** `fpc.ticketOptionsPricingOptimizationRules/TRAVELOKA.DEFAULT.STANDALONE.DEFAULT.IDR.json`
+1. **Rule Required:** `fpc.{ruleType}Rules/{ruleKey}.json`
    - Must have `enabled: true`
-   - Must have condition matching test route (CGK-DPS)
-2. **Redis State:** For UPSELL scenarios, the anchor (NONE) must be priced first with same `summaryTrayId`
-3. **Config:** Feature flag `topo.enabled=true` in application.conf
+   - Must have condition matching test inputs (route, date, etc.)
+2. **State:** {Any required pre-existing state — cache entries, prior API calls, etc.}
+3. **Config:** {Feature flags or config required — discover from code}
 
 ## Test Execution Order
-Scenarios MUST run in this order (stateful — Redis dependency):
-1. `topo_original_none` — writes anchor to Redis
-2. `topo_upsell_*` — reads anchor from Redis, applies spread
+{If scenarios are stateful (e.g., one writes cache that another reads):}
+1. `{scenario_that_writes_state}` — sets up shared state
+2. `{scenario_that_reads_state}` — depends on state from #1
+
+{If scenarios are independent: "All scenarios are independent and can run in any order."}
 
 ## Dependencies
 - LocalStack S3 (rules)
-- Redis (TOPO cache)
-- No downstream HTTP calls needed (self-contained pricing)
+- {Other dependencies discovered from code: Redis, downstream services, etc.}
 ```
 
 ### 2. Rule Files (`rules/{ruleKey}.json`)
 
-Pricing rules required for the tests to pass:
+Pricing rules required for the tests to pass. **Discover the actual rule structure from:**
+1. The PR diff (what rule fields does the code read?)
+2. Existing rule files in `test-infrastructure/data/localstack/s3/`
+3. The service/component code that loads and matches rules
 
 ```json
 {
-  "id": "TRAVELOKA.DEFAULT.STANDALONE.DEFAULT.IDR",
+  "id": "<ruleKey — discovered from code>",
   "profileGroup": "TRAVELOKA",
-  "productType": "STANDALONE",
-  "currency": "IDR",
+  "productType": "<from code>",
+  "currency": "<test currency>",
   "enabled": true,
   "rules": [
     {
-      "title": "TOPO static spread for Economy upsell",
+      "title": "<matches the test scenario being exercised>",
       "enabled": true,
       "conditions": {
-        "routeCriteria": [["CGK", "DPS"]],
-        "ticketOptionsType": "UPSELL",
-        "cabinClass": "ECONOMY"
+        "<condition fields from code — routeCriteria, dateCriteria, etc.>"
       },
       "adjustment": {
-        "spreadType": "STATIC_SPREAD",
-        "spreadValue": 50000,
-        "multiplier": 1.0,
-        "maxCap": 1.10,
-        "minCap": 1.02
+        "<adjustment fields from code — varies by feature type>"
       }
     }
   ]
 }
 ```
+
+**Rule file naming:** Follow existing patterns in the S3 directory. Look at how similar features name their rule files.
 
 ### 3. Karate Feature File (`{feature}.feature`)
 
@@ -205,7 +206,7 @@ Uses `Scenario Outline` with Examples table (matches QA's existing pattern):
 
 ```gherkin
 @fprtckt @ai-generated @pr-{number}
-Feature: {Feature Name} — PR #{number}
+Feature: {Feature Name from PRD/PR} — PR #{number}
 
   Background:
     * url fprtcktHost
@@ -214,70 +215,75 @@ Feature: {Feature Name} — PR #{number}
   Scenario Outline: <testCase> — <description>
     * def request_json = read('<testCase>/request.json')
     * def expected_json = read('<testCase>/expect.json')
-    * call read('../../../extensiveReusable.feature') {host: '#(host)', path: '/calculate/connecting/agentfare', request_json: '#(request_json)', expected_json: '#(expected_json)'}
+    * call read('../../../extensiveReusable.feature') {host: '#(host)', path: '<endpoint-path>', request_json: '#(request_json)', expected_json: '#(expected_json)'}
     Examples:
-      | testCase                    | description                                    |
-      | topoStaticSpreadPositive    | UPSELL with STATIC_SPREAD rule matched         |
-      | topoMarginSpreadPositive    | UPSELL with MARGIN_SPREAD proportional margin  |
-      | topoNoneAnchorWrite         | NONE inventory writes anchor to cache          |
-      | topoUpsellNoAnchorFallback  | UPSELL without anchor falls back to standard   |
-      | topoMaxCapClamped           | UPSELL exceeds ceiling, clamped to maxCap      |
-      | topoMinCapRaised            | UPSELL below floor, raised to minCap           |
-      | topoMiSkipped               | Modified Inventory bypasses TOPO               |
-      | topoDisabledRule            | Rule disabled, fallback to next rule           |
+      | testCase                  | description                                          |
+      | <discovered_scenario_1>  | <what this scenario tests — from dimension matrix>   |
+      | <discovered_scenario_2>  | <boundary/negative/integration test description>     |
+      | ...                      | ...                                                  |
 ```
+
+**Key points:**
+- `<endpoint-path>` must be one of the valid fprtckt endpoints (e.g., `/calculate/connecting/agentfare`)
+- Test case names should be descriptive camelCase reflecting the scenario
+- Generate test cases from the **dimension matrix** (see below), not from examples in this skill
 
 ### 4. Request JSONs (`{testCase}/request.json`)
 
-Full request body with realistic data:
+Full request body with realistic data. **MUST be discovered from:**
+1. `wiremock-poc/mappings/` — real recorded requests for the target endpoint
+2. `wiremock-poc/recordings/seeds/` — actual request payloads
+3. Code: handler/controller that deserializes the request
 
+Structure varies by endpoint. Common top-level fields for pricing endpoints:
 ```json
 {
   "searchSpec": {
-    "currentTimeMillis": 1716000000000,
+    "currentTimeMillis": "<realistic timestamp>",
     "userInterface": "DESKTOP_WEB",
-    "searchSpecSeatPublishedClass": "ECONOMY",
-    "searchSpecCurrency": "IDR",
+    "searchSpecSeatPublishedClass": "<cabin class>",
+    "searchSpecCurrency": "<currency code>",
     "numberOfSeats": {"numAdults": 1, "numChildren": 0, "numInfants": 0},
-    "ticketIntegratorType": "REGULAR",
-    "tripType": "ONEWAY",
-    "locale": "id_ID"
+    "tripType": "<OW or RT>",
+    "locale": "<locale>"
   },
   "processingSpec": {
     "profileFunnelSpec": {
       "groupType": "TRAVELOKA",
-      "productType": "STANDALONE"
+      "productType": "<from rule key>"
     },
-    "sourceFunnel": "SEARCH",
-    "summaryTrayId": "test-tray-001"
+    "sourceFunnel": "SEARCH"
   },
-  "searchResultPerConnecting": [...],
+  "searchResultPerConnecting": ["<... actual search result structure from samples ...>"],
   "conversionTableId": -1
 }
 ```
 
+**CRITICAL:** Do NOT copy this template verbatim. Each endpoint has its own request schema. Always check real samples from wiremock recordings or the code's DTO/Request class definition. Modify fields to match the specific test scenario (different routes, pax counts, currencies, etc.).
+
 ### 5. Expected Response JSONs (`{testCase}/expect.json`)
 
-**Full response match** (not just `> 0`). Use Karate's fuzzy markers where dynamic:
+**Full response match** (not just `> 0`). Use Karate's fuzzy markers where dynamic.
+
+**How to determine expected values:**
+1. If the rule says `adjustmentPct = 1.05` and baseFare = 1000000 → expected = 1050000
+2. If design doc gives a formula → calculate the expected output for your test input
+3. For dynamic/timing fields → use fuzzy markers
+4. For fields you can't predict → use `"#notnull"` or `"#number"`
 
 ```json
 {
   "connectingFareList": [
     {
       "agentFare": {
-        "adultFare": 1575000,
+        "adultFare": "<calculated from rule + input>",
         "childFare": "#number",
         "infantFare": "#number",
-        "currency": "IDR"
+        "currency": "<test currency>"
       },
       "debugInfo": {
-        "autopilot": {
-          "ticketOptionsPricingOptimization": {
-            "calculationMethod": "STATIC_SPREAD",
-            "spreadValue": 50000,
-            "anchorFare": 1500000,
-            "applied": true
-          }
+        "<feature-specific debug section>": {
+          "<relevant calculation metadata — discovered from code>"
         }
       }
     }
@@ -294,6 +300,11 @@ Use these Karate fuzzy markers in expect.json:
 - `"#? _ > 0"` — number greater than 0
 - `"#? _.length > 0"` — array/string not empty
 
+**Response structure varies by endpoint.** Always check:
+1. The Response DTO class in code
+2. Real responses in `wiremock-poc/__files/` or `wiremock-poc/recordings/seeds/`
+3. Existing expect.json files in `service-test/` for the same endpoint
+
 ### 6. Test Summary Table (`summary.md`)
 
 Quick-reference for reviewers:
@@ -301,11 +312,16 @@ Quick-reference for reviewers:
 ```markdown
 | # | Test Case | Rule Key | Precondition | Expected Behavior | Priority |
 |---|-----------|----------|--------------|-------------------|----------|
-| 1 | topoStaticSpreadPositive | TRAVELOKA.DEFAULT.STANDALONE.DEFAULT.IDR | Anchor cached | adultFare = anchor + 50000 | P0 |
-| 2 | topoNoneAnchorWrite | (same) | None | Writes anchor to Redis | P0 |
-| 3 | topoUpsellNoAnchorFallback | (same) | No anchor in Redis | Falls back to standard NC | P0 |
-| 4 | topoMaxCapClamped | (same) | Anchor cached | adultFare <= anchor × 1.10 | P1 |
+| 1 | <scenario_name> | <rule key used> | <what must be true before> | <expected outcome with values> | P0 |
+| 2 | <scenario_name> | <rule key used> | <precondition> | <expected outcome> | P0 |
+| 3 | <negative_case> | <rule key or "none"> | <setup> | <expected failure/fallback> | P1 |
 ```
+
+Priority guidelines:
+- **P0:** Core happy path + critical business rules (must never regress)
+- **P1:** Boundary values, edge cases, cap/floor enforcement
+- **P2:** Cross-cutting (multi-currency, multi-pax, different locales)
+- **P3:** Rare scenarios, disabled rules, backward compatibility
 
 ## Output Directory Structure
 
