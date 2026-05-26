@@ -242,11 +242,19 @@ def _run_copilot_agent_pipeline(
         # Determine target endpoint from input
         from ..knowledge import ENDPOINTS, ENDPOINTS_WITH_SEEDS
         endpoint = "/calculate/connecting/agentfare"  # default
-        input_lower = resolved_input.lower()
-        for ep in ENDPOINTS:
-            if ep["path"].lower() in input_lower or ep["name"].lower() in input_lower:
-                endpoint = ep["path"]
-                break
+
+        # Check for explicit endpoint override
+        import re as _re
+        ep_override_match = _re.search(r'\[Target Endpoint Override:\s*(/[^\]]+)\]', resolved_input)
+        if ep_override_match:
+            endpoint = ep_override_match.group(1).strip()
+            resolved_input = _re.sub(r'\[Target Endpoint Override:[^\]]+\]\s*', '', resolved_input)
+        else:
+            input_lower = resolved_input.lower()
+            for ep in ENDPOINTS:
+                if ep["path"].lower() in input_lower or ep["name"].lower() in input_lower:
+                    endpoint = ep["path"]
+                    break
 
         # Build issue body with full context
         issue_body = _build_copilot_agent_issue_body(resolved_input, trigger_type, endpoint)
@@ -270,6 +278,19 @@ def _run_copilot_agent_pipeline(
             return
 
         issue_url = result.stdout.strip()
+
+        # Assign Copilot agent directly (workflow GITHUB_TOKEN can't assign agents)
+        import re as _re
+        issue_num_match = _re.search(r'/issues/(\d+)$', issue_url)
+        if issue_num_match:
+            assign_result = subprocess.run(
+                ["gh", "api", f"repos/{REPO}/issues/{issue_num_match.group(1)}/assignees",
+                 "-X", "POST", "-f", "assignees[]=copilot-swe-agent[bot]"],
+                capture_output=True, text=True, timeout=30,
+            )
+            if assign_result.returncode != 0:
+                log.warning("Failed to assign Copilot: %s", assign_result.stderr[:200])
+
         _send_progress(im_client, chat_id, message_id,
                        f"✅ **Issue created** → Copilot agent will auto-pick it up\n\n"
                        f"🔗 {issue_url}\n\n"

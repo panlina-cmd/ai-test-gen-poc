@@ -43,6 +43,7 @@ log = logging.getLogger(__name__)
 
 COMMAND_NAMES = (
     "genspec",
+    "agent",
     "refine",
     "status",
     "help",
@@ -620,23 +621,26 @@ def format_status_reply(result: dict[str, Any]) -> str:
 HELP_TEXT = (
     "🤖 **AI Test Gen — commands**\n"
     "\n"
-    "**── Generate Service Tests ──**\n"
+    "**── Generate Tests (Gemini, local) ──**\n"
     "- `@testgen genspec --prd <Lark URL>` — generate tests from PRD\n"
     "- `@testgen genspec --prd <URL> --design <URL>` — PRD + tech design\n"
     "- `@testgen genspec --prd <URL> --design <URL> --pr <URL>` — all sources\n"
-    "- `@testgen genspec --engine copilot --prd <URL>` — use Copilot CLI (local, slow)\n"
-    "- `@testgen genspec --engine copilot-agent --prd <URL>` — use Copilot coding agent (GitHub, async)\n"
     "- `@testgen genspec <free text>` — generate from description\n"
+    "\n"
+    "**── Generate Tests (Copilot Agent, GitHub async) ──**\n"
+    "- `@testgen agent --prd <Lark URL>` — PRD → GitHub issue → Copilot generates tests\n"
+    "- `@testgen agent --prd <URL> --endpoint /path` — specify target endpoint\n"
+    "- `@testgen agent <free text>` — free text description\n"
     "\n"
     "**── Iterate ──**\n"
     "- `@testgen refine <feedback>` — regenerate with feedback, update PR\n"
     "- `@testgen status` — show current run state\n"
     "- `@testgen reset` — abandon current run\n"
     "\n"
-    "**Flow:** genspec → auto-creates Draft PR → refine (repeat) → merge\n"
-    "\n"
-    "Runs the 6-agent LangGraph pipeline:\n"
-    "Planner → Context → Generator → Reviewer → Karate → PR"
+    "**Engines:**\n"
+    "• `genspec` — Gemini (LangGraph 6-agent, ~2-3 min, creates PR directly)\n"
+    "• `agent` — Copilot coding agent (async, ~5-15 min, via GitHub issue)\n"
+    "• `genspec --engine copilot` — Copilot CLI (local, slow, ~10-15 min)\n"
 )
 
 
@@ -800,7 +804,7 @@ def dispatch(
                 engine=engine,
             )
             
-            engine_label = "🧑‍💻 Copilot CLI" if engine == "copilot" else "🤖 Gemini"
+            engine_label = "🧑‍💻 Copilot CLI" if engine == "copilot" else ("🤖 Copilot Agent" if engine == "copilot-agent" else "🤖 Gemini")
             source_labels = [f"`--{k}`: {v[:60]}..." for k, v in sources.items()]
             return Reply(
                 text=(
@@ -810,6 +814,96 @@ def dispatch(
                     f"Sources ({len(sources)}):\n"
                     + "\n".join(f"  • {lbl}" for lbl in source_labels) + "\n\n"
                     "Progress updates will follow in this thread."
+                )
+            )
+
+        if command.name == "agent":
+            # Dedicated command for Copilot coding agent (creates GitHub issue)
+            raw_arg = " ".join(command.args) if command.args else ""
+            if not raw_arg:
+                return Reply(
+                    text=(
+                        "Usage:\n"
+                        "• `@testgen agent --prd <Lark URL>` — PRD only\n"
+                        "• `@testgen agent --prd <URL> --endpoint /calculate/connecting/agentfare`\n"
+                        "• `@testgen agent <free text description>`\n\n"
+                        "Creates a GitHub issue → Copilot coding agent generates tests → auto-PR.\n"
+                        "Async, typically takes 5-15 min."
+                    ),
+                    is_error=True,
+                )
+
+            # Parse flags: --prd, --endpoint, --design, --context
+            sources = {}
+            endpoint_override = None
+            flags = re.split(r'--(prd|pr|design|tech|context|endpoint)\s+', raw_arg)
+
+            if len(flags) >= 3:
+                i = 1
+                while i < len(flags) - 1:
+                    key = flags[i]
+                    value = flags[i + 1].strip()
+                    if key == "endpoint":
+                        endpoint_override = value.split()[0]
+                        remainder = value[len(endpoint_override):].strip()
+                        if remainder:
+                            sources.setdefault("text", "")
+                            sources["text"] += " " + remainder
+                    else:
+                        normalized_key = "design" if key == "tech" else key
+                        sources[normalized_key] = value
+                    i += 2
+                if flags[0].strip():
+                    sources["text"] = flags[0].strip()
+            else:
+                sources["text"] = raw_arg.strip()
+
+            # Determine trigger type
+            trigger_type = "pr" if "pr" in sources else "genspec"
+
+            # Build combined input text
+            input_parts = []
+            if "prd" in sources:
+                input_parts.append(f"[PRD]\n{sources['prd']}")
+            if "design" in sources:
+                input_parts.append(f"[Tech Design]\n{sources['design']}")
+            if "pr" in sources:
+                input_parts.append(f"[PR]\n{sources['pr']}")
+            if "context" in sources:
+                input_parts.append(f"[Additional Context]\n{sources['context']}")
+            if "text" in sources:
+                input_parts.append(sources["text"])
+
+            input_text = "\n\n---\n\n".join(input_parts)
+
+            # Inject endpoint override hint into input text
+            if endpoint_override:
+                input_text = f"[Target Endpoint Override: {endpoint_override}]\n\n" + input_text
+
+            # Run copilot-agent pipeline (creates GitHub issue)
+            from .agents.bot_integration import run_agent_pipeline_async
+            im_client = _im_client()
+
+            run_agent_pipeline_async(
+                input_text=input_text,
+                trigger_type=trigger_type,
+                chat_id=chat_id,
+                message_id=message_id,
+                im_client=im_client,
+                thread_id=thread_id,
+                engine="copilot-agent",
+            )
+
+            source_labels = [f"`--{k}`: {v[:60]}..." for k, v in sources.items()]
+            ep_info = f"Endpoint: `{endpoint_override}`\n" if endpoint_override else ""
+            return Reply(
+                text=(
+                    "🤖 **Copilot Agent — Issue Creation Started**\n\n"
+                    f"{ep_info}"
+                    f"Sources ({len(sources)}):\n"
+                    + "\n".join(f"  • {lbl}" for lbl in source_labels) + "\n\n"
+                    "Will create a GitHub issue → Copilot agent picks it up → generates tests → PR.\n"
+                    "Progress updates will follow."
                 )
             )
 
