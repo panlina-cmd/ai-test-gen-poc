@@ -1,20 +1,20 @@
 ---
 name: testgen-fprtckt
-description: Generates integration test specs for the fprtckt Flight Pricing service. Analyzes PR diffs, understands pricing domain context, generates YAML test specs and Karate .feature files with proper assertions. Use when asked to generate tests for a fprtckt PR, create test specs, or produce Karate feature files for flight pricing endpoints.
+description: Generates COMPLETE integration test packages for the fprtckt Flight Pricing service — including rule setup, call chain analysis, preconditions, Karate feature files, request/expect JSONs, and test infrastructure data. Use when asked to generate tests for a fprtckt PR, create test specs, or produce Karate feature files for flight pricing endpoints.
 metadata:
   author: pan.lina
-  version: "1.0.0"
+  version: "2.0.0"
   domain: flight-pricing
   triggers: testgen, test generation, generate test, create test spec, fprtckt test, karate test, integration test, service test
   role: specialist
   scope: test-generation
-  output-format: yaml+feature
+  output-format: yaml+feature+rules+expect
   related-skills: test-master, java-architect, api-designer
 ---
 
-# fprtckt Test Generation Skill
+# fprtckt Test Generation Skill (v2)
 
-Generates high-quality integration test specs for the fprtckt (Flight Pricing) service, producing YAML test specs and Karate `.feature` files.
+Generates **production-ready** integration test packages for the fprtckt (Flight Pricing) service — not just feature files, but the FULL test infrastructure: rules, expected responses, call chain docs, and preconditions.
 
 ## When to Use
 
@@ -25,12 +25,13 @@ Generates high-quality integration test specs for the fprtckt (Flight Pricing) s
 
 ## Core Workflow
 
-1. **Analyze PR** — Read the PR diff to understand what changed (new endpoints, modified logic, config changes)
-2. **Collect Context** — Gather relevant code: controllers, service implementations, existing tests, request samples
-3. **Generate YAML Spec** — Produce a structured test specification with scenarios and assertions
-4. **Convert to Karate** — Transform YAML spec into Karate `.feature` files + request JSON
-5. **Self-Review** — Validate completeness, assertion quality, and domain correctness
-6. **Output** — Write files to the correct directory structure
+1. **Analyze PR** — Read the PR diff to understand what changed
+2. **Trace Call Chain** — Map the code path: Handler → Service → Component → Cache/DB/Downstream
+3. **Identify Rules** — Determine which pricing rules must exist for the test scenarios to work
+4. **Collect Context** — Read controllers, services, existing tests, request samples
+5. **Generate Full Test Package** — Produce ALL artifacts (see Output section)
+6. **Self-Review** — Validate completeness: every scenario has rule + request + expect + precondition
+7. **Output** — Write files to correct directory structure
 
 ## Domain Knowledge
 
@@ -39,12 +40,81 @@ Generates high-quality integration test specs for the fprtckt (Flight Pricing) s
 - **Type:** Java/Spring Boot backend API service for flight pricing
 - **Protocol:** JSON-RPC 2.0 (most endpoints) + REST (some)
 - **Key Endpoints:**
-  - `POST /calculate/connecting` — Calculate connecting fares (JSON-RPC: `calculateConnectingFare`)
-  - `POST /calculate/agentfare` — Calculate agent fares (JSON-RPC: `calculateAgentFare`)
-  - `POST /calculate/bundling` — Calculate bundling pricing (JSON-RPC: `calculateBundlingPrice`)
-  - `POST /calculate/ticket-option-basic-inventory` — Ticket option pricing (JSON-RPC: `calculateTicketOptionBasicInventoryPricing`)
+  - `POST /calculate/connecting/agentfare` — Calculate agent fares (main pricing endpoint)
+  - `POST /calculate/connecting` — Calculate connecting fares
+  - `POST /calculate/bundling` — Calculate bundling pricing
+  - `POST /calculate/ticket-option-basic-inventory` — Ticket option pricing
   - `POST /pricing/ncrules` — NC rules pricing (REST)
   - `POST /pricing/recalculate` — Recalculate pricing (REST)
+
+### Pricing Rules System
+
+Rules are JSON files loaded from S3 (LocalStack in tests). A rule is keyed by:
+```
+{profileGroup}.{profileType}.{productType}.{profileName}.{currency}
+```
+Example key: `TRAVELOKA.DEFAULT.STANDALONE.DEFAULT.IDR`
+
+Rule structure:
+```json
+{
+  "id": "TRAVELOKA.DEFAULT.STANDALONE.DEFAULT.IDR",
+  "profileGroup": "TRAVELOKA",
+  "profileType": "DEFAULT",
+  "productType": "STANDALONE",
+  "profileName": "DEFAULT",
+  "currency": "IDR",
+  "enabled": true,
+  "rules": [
+    {
+      "title": "Descriptive rule name",
+      "enabled": true,
+      "conditions": {
+        "routeCriteria": [[]],
+        "dateCriteria": [[]],
+        "otherCriteria": [],
+        "userProfilingCriteria": [],
+        "experimentCriteria": []
+      },
+      "adjustment": {
+        "defaultTreatment": {
+          "tieredRules": [
+            {
+              "minPriceRange": {"code": "IDR", "value": 0.0},
+              "maxPriceRange": {"code": "IDR", "value": 999999999.0},
+              "adjustmentPctFromBaseCalculation": 1.05,
+              "adjustmentOffset": {"code": "IDR", "value": 0.0},
+              "maxMarkup": {"code": "IDR", "value": 100000.0}
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
+```
+
+Rules are stored at:
+```
+service-test/service/fprtckt/test-infrastructure/data/localstack/s3/
+├── fpr-fprncr-ncrules-ap-southeast-1-354767975881-1261884dfe321f69/
+│   └── fpc.{ruleType}Rules/{ruleKey}.json
+└── fpr-fprtckt-rules-ap-southeast-1-354767975881-33d205784a0c10e1/
+    └── fpc.{dataType}/{key}.json
+```
+
+### Call Chain Pattern
+
+Every pricing request follows this chain:
+```
+HTTP Request
+  → Handler/Controller (validates input, extracts profileKey)
+    → Service (orchestrates business logic)
+      → Rule Matcher (loads rules from S3/cache, matches conditions)
+        → Calculator (applies tieredRules adjustment)
+          → Cache (Redis: read/write intermediate results)
+            → Downstream Services (via HTTP: inventory, experiment, etc.)
+```
 
 ### Pricing Domain Invariants
 
@@ -52,121 +122,206 @@ Generates high-quality integration test specs for the fprtckt (Flight Pricing) s
 - `fare > 0` for all valid inputs
 - Same input produces same output (idempotent)
 - Campaign discount applies only when ALL configured conditions match
-- Route N matching is direction-sensitive (CGK→SIN ≠ SIN→CGK)
+- Route matching is direction-sensitive (CGK→SIN ≠ SIN→CGK)
+- Tiered rules: `adjustmentPctFromBaseCalculation` × baseFare + `adjustmentOffset`
+- MaxMarkup caps the total adjustment
 
 ### Key Concepts
 
-fare, tax, surcharge, currency, route, pax (passenger), subclass, tripType (OW/RT), searchForm, routeN, campaign, discount
+fare, tax, surcharge, currency, route, pax (passenger), subclass, tripType (OW/RT), searchForm, routeN, campaign, discount, profileGroup, productType, summaryTrayId, ticketOptionsType (NONE/UPSELL)
 
-## YAML Test Spec Format
+## Output Artifacts (ALL REQUIRED)
 
-```yaml
-version: "1.0"
-metadata:
-  service: fprtckt
-  endpoint: /calculate/connecting
-  pr_number: 123
-  generated_by: copilot-cli
-  generated_at: "2026-05-22T10:00:00Z"
+A complete test package MUST include ALL of the following:
 
-scenarios:
-  - intent: "Happy path: domestic adult one-way fare calculation"
-    priority: P0
-    steps:
-      - api_call:
-          endpoint: /calculate/connecting
-          method: POST
-          headers:
-            Content-Type: application/json
-          body:
-            jsonrpc: "2.0"
-            method: calculateConnectingFare
-            id: "test-001"
-            params:
-              - searchForm:
-                  tripType: OW
-                  routes:
-                    - origin: CGK
-                      destination: DPS
-                  paxCount:
-                    adult: 1
-                  subclass: Y
-    assertions:
-      - type: status_code
-        expected: 200
-      - type: jsonpath
-        path: "$.result.totalFare"
-        operator: ">"
-        expected: 0
-      - type: jsonpath
-        path: "$.result.currency"
-        operator: "=="
-        expected: "IDR"
-      - type: schema
-        description: "Response contains required fare breakdown fields"
-        required_fields:
-          - "$.result.baseFare"
-          - "$.result.tax"
-          - "$.result.surcharge"
+### 1. Test Flow Document (`test-flow.md`)
 
-  - intent: "Negative: missing required field returns error"
-    priority: P1
-    steps:
-      - api_call:
-          endpoint: /calculate/connecting
-          method: POST
-          body:
-            jsonrpc: "2.0"
-            method: calculateConnectingFare
-            id: "test-002"
-            params:
-              - searchForm: {}  # missing required fields
-    assertions:
-      - type: status_code
-        expected: 200  # JSON-RPC returns 200 with error object
-      - type: jsonpath
-        path: "$.error"
-        operator: "exists"
+Documents the test execution flow, preconditions, and call chain:
+
+```markdown
+# Test Flow: {Feature Name}
+
+## Call Chain
+Request → TicketOptionHandler.calculateAgentFare()
+  → TicketOptionPricingService.process()
+    → TicketOptionPricingOptimizer.optimize()
+      → Redis.get(summaryTrayId) // read anchor
+      → SpreadCalculator.calculate(anchorMargin, multiplier)
+      → Redis.set(summaryTrayId, result) // write back
+
+## Preconditions
+1. **Rule Required:** `fpc.ticketOptionsPricingOptimizationRules/TRAVELOKA.DEFAULT.STANDALONE.DEFAULT.IDR.json`
+   - Must have `enabled: true`
+   - Must have condition matching test route (CGK-DPS)
+2. **Redis State:** For UPSELL scenarios, the anchor (NONE) must be priced first with same `summaryTrayId`
+3. **Config:** Feature flag `topo.enabled=true` in application.conf
+
+## Test Execution Order
+Scenarios MUST run in this order (stateful — Redis dependency):
+1. `topo_original_none` — writes anchor to Redis
+2. `topo_upsell_*` — reads anchor from Redis, applies spread
+
+## Dependencies
+- LocalStack S3 (rules)
+- Redis (TOPO cache)
+- No downstream HTTP calls needed (self-contained pricing)
 ```
 
-## Karate .feature Output Format
+### 2. Rule Files (`rules/{ruleKey}.json`)
+
+Pricing rules required for the tests to pass:
+
+```json
+{
+  "id": "TRAVELOKA.DEFAULT.STANDALONE.DEFAULT.IDR",
+  "profileGroup": "TRAVELOKA",
+  "productType": "STANDALONE",
+  "currency": "IDR",
+  "enabled": true,
+  "rules": [
+    {
+      "title": "TOPO static spread for Economy upsell",
+      "enabled": true,
+      "conditions": {
+        "routeCriteria": [["CGK", "DPS"]],
+        "ticketOptionsType": "UPSELL",
+        "cabinClass": "ECONOMY"
+      },
+      "adjustment": {
+        "spreadType": "STATIC_SPREAD",
+        "spreadValue": 50000,
+        "multiplier": 1.0,
+        "maxCap": 1.10,
+        "minCap": 1.02
+      }
+    }
+  ]
+}
+```
+
+### 3. Karate Feature File (`{feature}.feature`)
+
+Uses `Scenario Outline` with Examples table (matches QA's existing pattern):
 
 ```gherkin
-@fprtckt @ai-generated @pr-123
-Feature: calculateConnectingFare — PR #123 changes
+@fprtckt @ai-generated @pr-{number}
+Feature: {Feature Name} — PR #{number}
 
   Background:
     * url fprtcktHost
-    * header Content-Type = 'application/json'
+    * def host = fprtckt.host
 
-  Scenario: Happy path - domestic adult one-way fare calculation
-    * def reqBody = read('data/connecting_happy_001.json')
-    Given path '/calculate/connecting'
-    And request reqBody
-    When method POST
-    Then status 200
-    And match response.result.totalFare > 0
-    And match response.result.currency == 'IDR'
-    And match response.result contains { baseFare: '#number', tax: '#number', surcharge: '#number' }
+  Scenario Outline: <testCase> — <description>
+    * def request_json = read('<testCase>/request.json')
+    * def expected_json = read('<testCase>/expect.json')
+    * call read('../../../extensiveReusable.feature') {host: '#(host)', path: '/calculate/connecting/agentfare', request_json: '#(request_json)', expected_json: '#(expected_json)'}
+    Examples:
+      | testCase                    | description                                    |
+      | topoStaticSpreadPositive    | UPSELL with STATIC_SPREAD rule matched         |
+      | topoMarginSpreadPositive    | UPSELL with MARGIN_SPREAD proportional margin  |
+      | topoNoneAnchorWrite         | NONE inventory writes anchor to cache          |
+      | topoUpsellNoAnchorFallback  | UPSELL without anchor falls back to standard   |
+      | topoMaxCapClamped           | UPSELL exceeds ceiling, clamped to maxCap      |
+      | topoMinCapRaised            | UPSELL below floor, raised to minCap           |
+      | topoMiSkipped               | Modified Inventory bypasses TOPO               |
+      | topoDisabledRule            | Rule disabled, fallback to next rule           |
+```
 
-  Scenario: Negative - missing required field returns error
-    * def reqBody = read('data/connecting_negative_001.json')
-    Given path '/calculate/connecting'
-    And request reqBody
-    When method POST
-    Then status 200
-    And match response.error != null
+### 4. Request JSONs (`{testCase}/request.json`)
+
+Full request body with realistic data:
+
+```json
+{
+  "searchSpec": {
+    "currentTimeMillis": 1716000000000,
+    "userInterface": "DESKTOP_WEB",
+    "searchSpecSeatPublishedClass": "ECONOMY",
+    "searchSpecCurrency": "IDR",
+    "numberOfSeats": {"numAdults": 1, "numChildren": 0, "numInfants": 0},
+    "ticketIntegratorType": "REGULAR",
+    "tripType": "ONEWAY",
+    "locale": "id_ID"
+  },
+  "processingSpec": {
+    "profileFunnelSpec": {
+      "groupType": "TRAVELOKA",
+      "productType": "STANDALONE"
+    },
+    "sourceFunnel": "SEARCH",
+    "summaryTrayId": "test-tray-001"
+  },
+  "searchResultPerConnecting": [...],
+  "conversionTableId": -1
+}
+```
+
+### 5. Expected Response JSONs (`{testCase}/expect.json`)
+
+**Full response match** (not just `> 0`). Use Karate's fuzzy markers where dynamic:
+
+```json
+{
+  "connectingFareList": [
+    {
+      "agentFare": {
+        "adultFare": 1575000,
+        "childFare": "#number",
+        "infantFare": "#number",
+        "currency": "IDR"
+      },
+      "debugInfo": {
+        "autopilot": {
+          "ticketOptionsPricingOptimization": {
+            "calculationMethod": "STATIC_SPREAD",
+            "spreadValue": 50000,
+            "anchorFare": 1500000,
+            "applied": true
+          }
+        }
+      }
+    }
+  ]
+}
+```
+
+Use these Karate fuzzy markers in expect.json:
+- `"#number"` — any number
+- `"#string"` — any string
+- `"#notnull"` — present and not null
+- `"#present"` — field exists
+- `"#ignore"` — don't check this field
+- `"#? _ > 0"` — number greater than 0
+- `"#? _.length > 0"` — array/string not empty
+
+### 6. Test Summary Table (`summary.md`)
+
+Quick-reference for reviewers:
+
+```markdown
+| # | Test Case | Rule Key | Precondition | Expected Behavior | Priority |
+|---|-----------|----------|--------------|-------------------|----------|
+| 1 | topoStaticSpreadPositive | TRAVELOKA.DEFAULT.STANDALONE.DEFAULT.IDR | Anchor cached | adultFare = anchor + 50000 | P0 |
+| 2 | topoNoneAnchorWrite | (same) | None | Writes anchor to Redis | P0 |
+| 3 | topoUpsellNoAnchorFallback | (same) | No anchor in Redis | Falls back to standard NC | P0 |
+| 4 | topoMaxCapClamped | (same) | Anchor cached | adultFare <= anchor × 1.10 | P1 |
 ```
 
 ## Output Directory Structure
 
 ```
 service-test/src/test/java/fprtckt/ai-generated/pr-{number}/
-├── {endpoint}.feature          ← Karate feature file
-├── data/
-│   ├── {endpoint}_happy_001.json
-│   ├── {endpoint}_happy_002.json
-│   └── {endpoint}_negative_001.json
+├── test-flow.md                         ← Call chain + preconditions + execution order
+├── summary.md                           ← Quick reference table
+├── fprtckt.feature                      ← Karate feature (Scenario Outline)
+├── rules/                               ← Rule JSONs to load into LocalStack S3
+│   └── {ruleType}/{ruleKey}.json
+├── {testCase1}/
+│   ├── request.json
+│   └── expect.json
+├── {testCase2}/
+│   ├── request.json
+│   └── expect.json
 └── ...
 ```
 
@@ -174,90 +329,172 @@ service-test/src/test/java/fprtckt/ai-generated/pr-{number}/
 
 ### MUST DO
 - Read the actual PR diff to understand what changed
+- **Trace the full call chain** from handler to downstream
+- **Identify and generate rule files** needed for each test case
+- **Generate expect.json with full response match** (use fuzzy markers for dynamic fields only)
+- **Use Scenario Outline + Examples table** pattern (not individual Scenarios)
+- **Document preconditions** (Redis state, rule existence, config flags)
+- **Document execution order** if scenarios are stateful
 - Look at existing tests in `service-test/` for style reference
 - Look at real request samples in `wiremock-poc/recordings/` or `wiremock-poc/mappings/`
-- Generate at least: 1 happy path + 1 negative case per modified endpoint
+- Generate at least: 3 positive + 2 negative + 2 boundary per modified endpoint
 - Use actual field names from the codebase (not guessed)
-- Include JSON-RPC envelope (`jsonrpc`, `method`, `id`, `params`) for JSON-RPC endpoints
-- Assert domain invariants (totalFare = baseFare + tax + surcharge + serviceFee)
 - Tag features with `@fprtckt @ai-generated @pr-{number}`
+- **Calculate expected values** — don't just assert `> 0`. If rule says `adjustmentPct = 1.05` and baseFare = 1000000, then expected = 1050000
 
 ### MUST NOT
+- Generate tests without corresponding rule files
+- Use vague assertions like `> 0` when the exact value is calculable
 - Guess request body structure without checking existing samples or code
 - Generate tests for endpoints not affected by the PR
-- Use hardcoded expected values without justification
-- Skip error/edge cases
-- Produce .feature files without corresponding request JSON files
+- Skip precondition documentation
+- Produce standalone Scenarios when Scenario Outline fits better
+- Ignore execution order dependencies (e.g., cache write before read)
+
+## Test Dimension Matrix (CRITICAL)
+
+DO NOT generate tests linearly by "feature flow". Instead, apply a **dimension matrix** approach — systematic cartesian product of test variables discovered from the PR/design doc.
+
+### Methodology
+
+For each modified feature, identify these dimension types from code/design and generate tests across their combinations:
+
+```
+Test Cases = {Calculation Path} × {Method/Type} × {Boundary Values} × {Input Variations} × {Pax/User Type}
+```
+
+### How to Discover Dimensions
+
+1. **Read the PR diff** — find `if/else`, `switch`, enum values → these are your **method/type** dimension
+2. **Read the design doc** — find parameter ranges, formulas, config options → these are your **boundary** dimension
+3. **Read the handler** — find distinct code paths (e.g., separate calculators) → these are your **calculation path** dimension
+4. **Read existing tests** — find what pax/user/config combos are tested → these are your **input variation** dimension
+
+### Dimension Discovery Template
+
+For ANY feature, fill in this template:
+
+```
+Feature: {name from PR}
+
+Dimension 1 — Calculation Paths:
+  (What distinct code paths exist? e.g., path A vs path B, enabled vs disabled)
+  - [discover from code: if/else branches, strategy pattern, feature flags]
+
+Dimension 2 — Method/Type (enum or config):
+  (What variations does the config support? e.g., fix vs percentage, STATIC vs MARGIN)
+  - [discover from code: enum values, switch cases, config options]
+
+Dimension 3 — Numeric Parameter Boundaries:
+  (What numeric params exist? For each: min, min+1, mid, max-1, max)
+  - [discover from code: validation logic, range checks, constants]
+
+Dimension 4 — Input Variations:
+  (What input combinations matter? e.g., pax types, currencies, routes)
+  - [discover from existing tests and request samples]
+
+Dimension 5 — Integration Points:
+  (What external systems/features interact? e.g., experiment layer, cache, downstream)
+  - [discover from code: service calls, cache reads/writes, feature flags]
+```
+
+### Boundary Value Analysis (MANDATORY)
+
+For EVERY numeric parameter discovered:
+1. Find min/max from code (validation logic, constants, or design doc)
+2. Generate tests at: `min`, `min+ε`, `mid`, `max-ε`, `max`
+3. Generate negative tests at: `min-ε`, `max+ε` (should fail/fallback)
+
+### Test Category Template
+
+Organize generated tests into these standard groups:
+
+1. **Core Calculation** — per path × per method × per boundary
+2. **Admin Tool / Config** — if feature has config UI/API (enable/disable, validation, input ranges)  
+3. **Integration** — experiment layer, debug info, cache behavior
+4. **Cross-cutting** — multipax, multi-currency, cabin class, backward compat
+
+### Minimum Case Count
+
+A well-tested feature should produce:
+- **Core calc:** `paths × methods × boundaries` (typically 15-30 cases)
+- **Config/Admin:** 8-15 cases (if admin API exists)
+- **Integration:** 2-4 cases
+- **Cross-cutting:** 3-6 cases
+- **Total target:** 30-50+ cases per feature
+
+### Example: How Dimensions Map to Different Features
+
+**Pricing Markup Feature:**
+- Paths: AP (autopilot) vs BP (base price)
+- Methods: fix vs percentage
+- Boundaries: multiplier 0.00–100.00
+- Inputs: pax combos, cabin class
+- Integration: experiment layer, debug info
+
+**Campaign Discount Feature:**
+- Paths: eligible vs ineligible
+- Methods: flat discount vs percentage discount vs tiered
+- Boundaries: min order amount, max discount cap, validity dates
+- Inputs: route pairs, booking class, user tier
+- Integration: coupon service, loyalty points
+
+**Route N Matching Feature:**
+- Paths: direct match vs multi-hop vs no match
+- Methods: exact route vs wildcard vs regex
+- Boundaries: segment count (1, 2, max), priority ordering
+- Inputs: origin/destination pairs, airline codes, direction
+- Integration: route cache, fallback rules
+
+The AI must DISCOVER the actual dimensions from the PR code — never hardcode or assume them.
 
 ## Context Sources (MUST read before generating)
 
-The following files contain critical business knowledge. **Always read them** to understand the service before generating tests:
-
 | Source | Path | Contains |
 |--------|------|----------|
-| Service Architecture | `tools/test_gen/knowledge/fprtckt_architecture.md` | 6-layer architecture, 37 endpoints, call chains, execution logic per endpoint |
-| Domain Context | `domain-context.yaml` | Key concepts, invariants, API paths, code paths, karate conventions |
-| NC Rules System Prompt | `prompts/system-prompt.md` | NC pricing rules calculation logic, condition→field mapping, matching rules |
-| Generation Template | `prompts/generation-prompt-template.md` | Expected output structure for rule-based tests |
-| LLM Generator Prompt | `tools/test_gen/prompts/step2-test-generator.j2` | The reference prompt used by Gemini (compare quality against this) |
-| Real Request Samples | `wiremock-poc/mappings/` and `wiremock-poc/recordings/` | Actual request/response JSON captured from production |
-| Existing Karate Tests | `service-test/src/test/java/fprtckt/` (in fpr-fprtckt repo) | Style reference for .feature files |
+| Service Architecture | `tools/test_gen/knowledge/fprtckt_architecture.md` | 6-layer architecture, 37 endpoints, call chains |
+| Domain Context | `domain-context.yaml` | Key concepts, invariants, API paths, code paths |
+| NC Rules System Prompt | `prompts/system-prompt.md` | NC pricing rules calculation logic |
+| Real Request Samples | `wiremock-poc/mappings/` and `wiremock-poc/recordings/` | Actual request/response JSON |
+| Existing Karate Tests | `service-test/src/test/java/fprtckt/` (in fpr-fprtckt repo) | Style reference |
+| Existing Rules | `service-test/service/fprtckt/test-infrastructure/data/localstack/s3/` | Rule file format reference |
+| Reusable Feature | `service-test/src/test/java/extensiveReusable.feature` | Test execution helper (call pattern) |
 
 ### How to Use Context
 
 1. **Read `fprtckt_architecture.md`** — understand which layers the PR touches
-2. **Read `domain-context.yaml`** — get invariants, key concepts, code paths
-3. **Read PR diff** — use `gh pr diff {number} --repo traveloka/fpr-fprtckt` or read from local checkout
-4. **Find relevant request samples** — grep wiremock-poc/mappings for the affected endpoint
-5. **Check existing tests** — look at how similar endpoints are tested in fpr-fprtckt/service-test/
+2. **Read `domain-context.yaml`** — get invariants, key concepts
+3. **Read PR diff** — `gh pr diff {number} --repo traveloka/fpr-fprtckt`
+4. **Trace the call chain** — follow the code from handler → service → calculator
+5. **Find existing rules** — look at `test-infrastructure/data/localstack/s3/` for format reference
+6. **Find request samples** — grep `wiremock-poc/mappings/` for the affected endpoint
+7. **Check existing tests** — look at how similar endpoints use Scenario Outline + Examples
 
 ## PRD & Design Doc Analysis
 
-When a PR references a PRD or design document (in PR description or Lark link):
+When a PR references a PRD or design document:
 
-1. **Extract testable behaviors** as numbered ACs in Given/When/Then format
-2. **Identify business rules** that map to assertions (e.g., "discount only applies when ALL conditions match")
-3. **Map PRD concepts to code** — find the Controller → Service → Component chain
-4. **Generate boundary cases** from PRD constraints (ranges, limits, conditions)
+1. **Extract testable behaviors** as numbered ACs
+2. **Identify pricing rules** mentioned in design → generate rule JSONs
+3. **Map PRD concepts to code** — find Controller → Service → Component chain
+4. **Identify state dependencies** — what must be cached/stored before the test
+5. **Calculate expected values** from the formulas in the design doc
+6. **Generate boundary cases** from PRD constraints (min/max caps, multiplier ranges)
 
 ## Integration with test-master Skill
 
-This skill complements `test-master` by providing fprtckt-specific domain knowledge. When invoked together:
-1. `testgen-fprtckt` provides domain context, endpoint knowledge, and output format
-2. `test-master` provides testing methodology, coverage analysis, and quality gates
-
-**Recommended invocation:**
-```
-Use testgen-fprtckt skill and test-master skill together to generate comprehensive 
-integration tests for PR #123
-```
+This skill complements `test-master`:
+1. `testgen-fprtckt` provides domain context, rule system, output format
+2. `test-master` provides testing methodology, coverage analysis, quality gates
 
 ## Execution Modes
 
-### Manual (developer in terminal)
+### Manual
 ```bash
-cd ~/IdeaProjects/ai-test-gen-poc
-copilot -p "Use testgen-fprtckt skill to generate test spec for PR #1596 in fpr-fprtckt. 
-Read the PR diff, analyze what changed, and produce YAML spec + Karate .feature files.
-Output to generated-tests/pr-1596/" --allow-all
+copilot -p "Use testgen-fprtckt skill to generate COMPLETE test package for PR #1610. Include rules, expect.json, call chain, preconditions." --allow-all --add-dir ~/IdeaProjects/fpr-fprtckt
 ```
 
-### Automated (GHA non-interactive)
-```bash
-copilot -p "$(cat .github/prompts/testgen-prompt.md)" \
-  --allow-all --quiet --share copilot-session.md \
-  --plugin-dir .github/skills/testgen-fprtckt
+### Via Lark Bot
 ```
-
-### Comparison Mode (quality benchmark)
-Run both approaches on the same PR and compare:
-```bash
-# Approach 1: Gemini via existing pipeline
-python scripts/flow_a_cli.py generate --pr 1596
-
-# Approach 2: Copilot CLI via skill  
-copilot -p "Use testgen-fprtckt skill to generate test spec for PR #1596" --allow-all
-
-# Then diff the outputs
-diff generated-tests/pr-1596/gemini/ generated-tests/pr-1596/copilot/
+@testgen genspec --engine copilot --prd <url> --design <url> --pr <pr_url>
 ```
