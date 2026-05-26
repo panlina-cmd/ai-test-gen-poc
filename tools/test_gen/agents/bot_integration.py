@@ -271,14 +271,21 @@ def _run_copilot_cli_pipeline(
                        "⏳ Running Copilot CLI (this may take 2-5 minutes)...")
 
         start_time = time.time()
-        result = subprocess.run(
-            cmd_parts,
-            capture_output=True,
-            text=True,
-            timeout=600,  # 10 min max
-            cwd=str(project_root),
-            env={**os.environ, "NO_COLOR": "1"},
-        )
+        try:
+            result = subprocess.run(
+                cmd_parts,
+                capture_output=True,
+                text=True,
+                timeout=900,  # 15 min max — Copilot CLI is slow
+                cwd=str(project_root),
+                env={**os.environ, "NO_COLOR": "1"},
+            )
+        except subprocess.TimeoutExpired:
+            _send_progress(im_client, chat_id, message_id,
+                           "❌ Copilot CLI timed out (15 min limit).\n\n"
+                           "💡 Try `--engine gemini` (default) which is faster (2-3 min), "
+                           "or simplify the input.")
+            return
         elapsed = time.time() - start_time
 
         if result.returncode != 0:
