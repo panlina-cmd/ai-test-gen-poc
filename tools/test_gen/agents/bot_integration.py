@@ -226,17 +226,18 @@ def _run_copilot_agent_pipeline(
 ) -> None:
     """Create a GitHub issue in the target repo to trigger Copilot coding agent.
 
-    The target repo has a workflow that auto-assigns copilot-swe-agent[bot]
-    when issues have labels [auto-testgen, agent:copilot].
-    Copilot agent then reads the issue body, uses the testgen-fprtckt skill,
-    and creates a PR with generated tests.
+    Steps:
+    1. Resolve Lark URLs → raw document text
+    2. Run planner + context agents (LLM) → structured test requirements
+    3. Build rich issue body from structured output
+    4. Create issue + assign Copilot
     """
     try:
         _send_progress(im_client, chat_id, message_id,
-                       "🤖 **Copilot Agent Engine** — Creating issue for Copilot coding agent\n"
+                       "🤖 **Copilot Agent Engine** — Analyzing PRD and preparing context...\n"
                        f"Target repo: `{REPO}`")
 
-        # Resolve Lark URLs to actual content
+        # Step 1: Resolve Lark URLs to actual content
         resolved_input = _resolve_lark_urls(input_text)
 
         # Determine target endpoint from input
@@ -256,8 +257,47 @@ def _run_copilot_agent_pipeline(
                     endpoint = ep["path"]
                     break
 
-        # Build issue body with full context
-        issue_body = _build_copilot_agent_issue_body(resolved_input, trigger_type, endpoint)
+        # Step 2: Run planner + context agents to extract structured requirements
+        _send_progress(im_client, chat_id, message_id,
+                       "🔍 Running planner + context analysis (LLM)...")
+
+        from .pipeline import planner_agent, context_agent, PipelineState
+        initial_state: PipelineState = {
+            "trigger_type": trigger_type,
+            "mode": "feature",
+            "input_text": resolved_input,
+            "progress": [],
+        }
+
+        # Run planner
+        planner_result = planner_agent(initial_state)
+        plan = planner_result.get("plan", {})
+        # Update endpoint from planner if it found one
+        planner_endpoints = plan.get("target_endpoints", [])
+        if planner_endpoints:
+            endpoint = planner_endpoints[0]
+
+        # Run context agent
+        context_state: PipelineState = {**initial_state, **planner_result}
+        context_result = context_agent(context_state)
+        context = context_result.get("context", {})
+
+        _send_progress(im_client, chat_id, message_id,
+                       f"📋 Analysis complete:\n"
+                       f"  • Endpoint: `{endpoint}`\n"
+                       f"  • Requirements: {len(context.get('testable_requirements', []))}\n"
+                       f"  • Error scenarios: {len(context.get('error_scenarios', []))}\n"
+                       f"  • Boundaries: {len(context.get('boundary_values', []))}\n"
+                       "Creating GitHub issue...")
+
+        # Step 3: Build structured issue body
+        issue_body = _build_copilot_agent_issue_body_structured(
+            plan=plan,
+            context=context,
+            trigger_type=trigger_type,
+            endpoint=endpoint,
+            raw_input_summary=resolved_input[:3000],
+        )
 
         # Create issue via gh CLI
         import subprocess
@@ -332,6 +372,189 @@ def _build_copilot_agent_issue_body(resolved_input: str, trigger_type: str, endp
 Use the `testgen-fprtckt` skill (`.github/skills/testgen-fprtckt/SKILL.md`) to generate a COMPLETE test package:
 
 1. Read the PRD/description above and trace the code path for `{endpoint}`
+2. Check the code in `fpc-ticket-calc-impl/` for the handler, service, and calculator classes
+3. Identify pricing rules needed — look at existing rules in `service-test/service/fprtckt/test-infrastructure/data/localstack/s3/`
+4. Check real request samples in `wiremock-poc/mappings/` for `{endpoint}`
+5. Apply the **dimension matrix** methodology from the skill to discover test dimensions
+6. Generate ALL required artifacts:
+   - `test-flow.md` — call chain + preconditions
+   - `rules/*.json` — pricing rules for the tests
+   - `*.feature` — Karate feature file with Scenario Outline
+   - `<testCase>/request.json` — request bodies
+   - `<testCase>/expect.json` — expected responses
+   - `summary.md` — quick reference table
+7. Write files to `service-test/src/test/java/fprtckt/ai-generated/`
+
+## Context Sources (READ THESE)
+
+- Service architecture: `tools/test_gen/knowledge/fprtckt_architecture.md`
+- Domain context: `domain-context.yaml`
+- Existing test patterns: `service-test/src/test/java/fprtckt/`
+- Request samples: `wiremock-poc/mappings/` and `wiremock-poc/recordings/`
+- Reusable feature: `service-test/src/test/java/extensiveReusable.feature`
+- Rule data format: `service-test/service/fprtckt/test-infrastructure/data/localstack/s3/`
+
+## Quality Requirements
+
+- Use **Scenario Outline + Examples table** (not individual Scenarios)
+- Calculate expected values from rules (don't just assert `> 0`)
+- Generate at least: 3 positive + 2 negative + 2 boundary cases
+- Document execution order if scenarios are stateful
+- Tag features with `@fprtckt @ai-generated`
+"""
+    return body
+
+
+def _build_copilot_agent_issue_body_structured(
+    *,
+    plan: dict,
+    context: dict,
+    trigger_type: str,
+    endpoint: str,
+    raw_input_summary: str,
+) -> str:
+    """Build a structured issue body from planner+context analysis output.
+
+    This produces a much cleaner issue body than dumping raw PRD text,
+    because the LLM has already extracted testable requirements, boundaries,
+    error scenarios, etc.
+    """
+    import json
+
+    # Format testable requirements
+    requirements = context.get("testable_requirements", [])
+    req_section = ""
+    if requirements:
+        if isinstance(requirements[0], dict):
+            req_lines = [f"- {r.get('description', r.get('requirement', str(r)))}" for r in requirements]
+        else:
+            req_lines = [f"- {r}" for r in requirements]
+        req_section = "\n".join(req_lines[:20])
+    else:
+        req_section = "_No specific requirements extracted — use PRD summary below._"
+
+    # Format boundary values
+    boundaries = context.get("boundary_values", [])
+    boundary_section = ""
+    if boundaries:
+        if isinstance(boundaries[0], dict):
+            boundary_lines = [f"- {b.get('field', b.get('name', ''))}: {b.get('description', b.get('constraint', str(b)))}" for b in boundaries]
+        else:
+            boundary_lines = [f"- {b}" for b in boundaries]
+        boundary_section = "\n".join(boundary_lines[:10])
+
+    # Format error scenarios
+    errors = context.get("error_scenarios", [])
+    error_section = ""
+    if errors:
+        if isinstance(errors[0], dict):
+            error_lines = [f"- {e.get('description', e.get('scenario', str(e)))}" for e in errors]
+        else:
+            error_lines = [f"- {e}" for e in errors]
+        error_section = "\n".join(error_lines[:10])
+
+    # Format call chains
+    call_chains = context.get("call_chains", [])
+    chain_section = ""
+    if call_chains:
+        if isinstance(call_chains[0], dict):
+            chain_lines = [f"- {c.get('description', str(c))}" for c in call_chains]
+        else:
+            chain_lines = [f"- {c}" for c in call_chains]
+        chain_section = "\n".join(chain_lines[:8])
+
+    # Format conditional paths
+    conditionals = context.get("conditional_paths", [])
+    cond_section = ""
+    if conditionals:
+        if isinstance(conditionals[0], dict):
+            cond_lines = [f"- {c.get('description', c.get('condition', str(c)))}" for c in conditionals]
+        else:
+            cond_lines = [f"- {c}" for c in conditionals]
+        cond_section = "\n".join(cond_lines[:10])
+
+    # Format feature controls
+    feature_controls = context.get("feature_controls", [])
+    fc_section = ""
+    if feature_controls:
+        if isinstance(feature_controls[0], dict):
+            fc_lines = [f"- `{fc.get('name', fc.get('flag', ''))}`: {fc.get('description', fc.get('purpose', ''))}" for fc in feature_controls]
+        else:
+            fc_lines = [f"- {fc}" for fc in feature_controls]
+        fc_section = "\n".join(fc_lines[:8])
+
+    # Plan metadata
+    strategy = plan.get("generation_strategy", "boundary_equivalence")
+    priority_areas = plan.get("priority_areas", [])
+    all_endpoints = plan.get("target_endpoints", [endpoint])
+
+    body = f"""## 🤖 AI Test Generation Request
+
+**Target Endpoint:** `{endpoint}`
+**All Endpoints:** {', '.join(f'`{ep}`' for ep in all_endpoints)}
+**Trigger:** `{trigger_type}`
+**Strategy:** `{strategy}`
+**Priority Areas:** {', '.join(priority_areas) if priority_areas else 'general'}
+
+---
+
+## Testable Requirements
+
+{req_section}
+
+"""
+
+    if boundary_section:
+        body += f"""## Boundary Values & Constraints
+
+{boundary_section}
+
+"""
+
+    if error_section:
+        body += f"""## Error Scenarios to Test
+
+{error_section}
+
+"""
+
+    if cond_section:
+        body += f"""## Conditional Logic Paths
+
+{cond_section}
+
+"""
+
+    if chain_section:
+        body += f"""## Service Call Chains
+
+{chain_section}
+
+"""
+
+    if fc_section:
+        body += f"""## Feature Controls
+
+{fc_section}
+
+"""
+
+    body += f"""## PRD Summary (first 3000 chars)
+
+<details>
+<summary>Click to expand raw PRD content</summary>
+
+{raw_input_summary}
+
+</details>
+
+---
+
+## Instructions
+
+Use the `testgen-fprtckt` skill (`.github/skills/testgen-fprtckt/SKILL.md`) to generate a COMPLETE test package:
+
+1. Read the structured requirements above and trace the code path for `{endpoint}`
 2. Check the code in `fpc-ticket-calc-impl/` for the handler, service, and calculator classes
 3. Identify pricing rules needed — look at existing rules in `service-test/service/fprtckt/test-infrastructure/data/localstack/s3/`
 4. Check real request samples in `wiremock-poc/mappings/` for `{endpoint}`
