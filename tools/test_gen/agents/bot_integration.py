@@ -826,20 +826,11 @@ def _build_copilot_prompt(input_text: str, trigger_type: str, output_dir: Path) 
     has_pr = "[PR]" in resolved_input
 
     prompt = (
-        "## Skill: testgen-fprtckt\n\n"
-    )
-
-    # Inject skill content directly (--plugin-dir doesn't work for raw skill files)
-    skill_file = project_root / ".github" / "skills" / "testgen-fprtckt" / "SKILL.md"
-    if skill_file.exists():
-        skill_content = skill_file.read_text(encoding="utf-8")
-        # Truncate to keep prompt reasonable (keep methodology + output format sections)
-        prompt += f"<skill_instructions>\n{skill_content[:15000]}\n</skill_instructions>\n\n"
-    
-    prompt += (
+        "Use the `testgen-fprtckt` skill (installed at ~/.github/skills/testgen-fprtckt/).\n"
+        "Follow its methodology strictly — especially the Dimension Matrix and output format.\n\n"
         f"## Task\n\n"
         f"Generate a COMPLETE integration test package. Trigger type: {trigger_type}\n\n"
-        f"**CRITICAL: Apply the Test Dimension Matrix methodology from the skill above.**\n"
+        f"**CRITICAL: Apply the Test Dimension Matrix methodology from the skill.**\n"
         f"- Identify ALL calculation paths (AP vs BP if applicable)\n"
         f"- For each numeric parameter, test boundary values (min, min+1, max-1, max)\n"
         f"- Generate separate test groups per path × calc method × boundary\n"
