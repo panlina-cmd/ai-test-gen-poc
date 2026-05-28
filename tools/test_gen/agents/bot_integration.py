@@ -645,30 +645,73 @@ def _run_copilot_cli_pipeline(
             cmd_parts.extend(["--add-dir", str(fprtckt_dir)])
 
         _send_progress(im_client, chat_id, message_id,
-                       "⏳ Running Copilot CLI (this may take 2-5 minutes)...")
+                       "⏳ Running Copilot CLI (this may take 2-15 minutes)...\n"
+                       "Will send output updates every 30s.")
 
         start_time = time.time()
+        log_lines = []
         try:
-            result = subprocess.run(
+            proc = subprocess.Popen(
                 cmd_parts,
-                capture_output=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
                 text=True,
-                timeout=900,  # 15 min max — Copilot CLI is slow
                 cwd=str(project_root),
                 env={**os.environ, "NO_COLOR": "1"},
             )
-        except subprocess.TimeoutExpired:
+            # Stream output with periodic progress updates
+            last_update_time = start_time
+            UPDATE_INTERVAL = 30  # seconds between progress messages
+            TIMEOUT = 900  # 15 min max
+
+            while True:
+                # Check timeout
+                if time.time() - start_time > TIMEOUT:
+                    proc.kill()
+                    proc.wait()
+                    output_so_far = "\n".join(log_lines[-30:])
+                    _send_progress(im_client, chat_id, message_id,
+                                   f"❌ Copilot CLI timed out (15 min limit).\n\n"
+                                   f"**Last output:**\n```\n{output_so_far[-1000:]}\n```\n\n"
+                                   "💡 Try `--engine gemini` (default) which is faster (2-3 min).")
+                    return
+
+                # Read a line (non-blocking via select or just readline with short timeout)
+                line = proc.stdout.readline()
+                if line:
+                    line = line.rstrip()
+                    log_lines.append(line)
+                    log.debug("copilot-cli: %s", line)
+
+                    # Send periodic updates
+                    now = time.time()
+                    if now - last_update_time >= UPDATE_INTERVAL:
+                        elapsed = now - start_time
+                        recent = "\n".join(log_lines[-5:])
+                        _send_progress(im_client, chat_id, message_id,
+                                       f"⏳ Still running ({elapsed:.0f}s)...\n```\n{recent[-500:]}\n```")
+                        last_update_time = now
+                elif proc.poll() is not None:
+                    # Process ended
+                    break
+                else:
+                    time.sleep(0.1)
+
+            result_returncode = proc.returncode
+            result_stdout = "\n".join(log_lines)
+            result_stderr = ""
+
+        except Exception as exc:
             _send_progress(im_client, chat_id, message_id,
-                           "❌ Copilot CLI timed out (15 min limit).\n\n"
-                           "💡 Try `--engine gemini` (default) which is faster (2-3 min), "
-                           "or simplify the input.")
+                           f"❌ Copilot CLI error: {exc}")
             return
+
         elapsed = time.time() - start_time
 
-        if result.returncode != 0:
-            error_msg = result.stderr[:500] if result.stderr else result.stdout[:500]
+        if result_returncode != 0:
+            error_msg = result_stdout[-500:] if result_stdout else "(no output)"
             _send_progress(im_client, chat_id, message_id,
-                           f"❌ Copilot CLI failed (exit {result.returncode}):\n```\n{error_msg}\n```")
+                           f"❌ Copilot CLI failed (exit {result_returncode}, {elapsed:.0f}s):\n```\n{error_msg}\n```")
             return
 
         _send_progress(im_client, chat_id, message_id,
