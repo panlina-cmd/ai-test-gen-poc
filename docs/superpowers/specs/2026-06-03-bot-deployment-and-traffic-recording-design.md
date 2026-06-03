@@ -8,203 +8,270 @@ Date: 2026-06-03
 
 Two remaining tasks for the AI Test Gen POC:
 
-1. **Bot service deployment** — Currently runs locally (FastAPI + ngrok). Need a stable URL for team use. But `copilot` CLI engine requires local binary, so cloud deployment only supports `gemini` and `copilot-agent` engines.
+1. **Bot service deployment** — Currently runs locally (FastAPI + ngrok). Need a stable URL for team use. Must deploy to ECS (company standard). Copilot CLI is the best-quality engine and must work in cloud.
 
-2. **Traffic recording** — Need a way to capture real API traffic as seed data for AI test generation. The fpr-fprtckt repo already has a Mountebank recording/playback infrastructure with 305 stubs.
+2. **Traffic recording** — Need to capture real production/staging traffic as seed data for AI test generation, not synthetic test requests.
 
 ---
 
-## Part 1: Bot Service Deployment
+## Part 1: Bot Service Deployment (ECS + Copilot CLI)
 
-### Constraint Analysis
+### Key Discovery: Copilot CLI Supports Headless Auth
 
-| Engine | Dependency | Cloud-compatible? |
-|--------|-----------|-------------------|
-| `gemini` | GenAI Gateway API | ✅ Yes |
-| `copilot-agent` | GitHub API (create issue + assign) | ✅ Yes |
-| `copilot` (CLI) | Local `copilot` binary + auth | ❌ No |
+Copilot CLI docs confirm:
+> "Copilot CLI will use an authentication token found in environment variables.
+> This method is most suitable for headless use such as automation.
+> Checked in order: `COPILOT_GITHUB_TOKEN`, `GH_TOKEN`, `GITHUB_TOKEN`."
+>
+> Supported token types: **fine-grained PAT with "Copilot Requests" permission**
 
-### Decision: Deploy with Railway (Option C)
+This means ALL three engines can run in ECS:
 
-**Rationale:**
-- POC stage — speed over perfection
-- Zero AWS config needed (no OIDC, no ECR, no ECS)
-- Free tier sufficient for low-traffic bot
-- Dockerfile already exists and works
-- Can migrate to Traveloka AWS later for team adoption
-
-**Trade-offs accepted:**
-- `copilot` CLI engine disabled in cloud (graceful error message returned)
-- Not in Traveloka VPC (GenAI Gateway must be publicly accessible from Railway)
-- Limited observability vs ECS
+| Engine | Cloud Dependency | Status |
+|--------|-----------------|--------|
+| `gemini` | GenAI Gateway API | ✅ Works |
+| `copilot-agent` | GitHub API (create issue) | ✅ Works |
+| `copilot` (CLI) | Copilot binary + `COPILOT_GITHUB_TOKEN` env var | ✅ Works! |
 
 ### Architecture
 
 ```
-Lark Cloud → Railway (HTTPS) → FastAPI (uvicorn:8080)
-                                  ├── /lark/webhook (bot commands)
-                                  ├── /healthz
-                                  └── Engines:
-                                       ├── gemini → GenAI Gateway API
-                                       └── copilot-agent → GitHub API (create issue)
+Lark Cloud → ALB (HTTPS) → ECS Fargate Task → FastAPI (uvicorn:8080)
+                                                 ├── /lark/webhook (bot commands)
+                                                 ├── /healthz
+                                                 └── Engines:
+                                                      ├── gemini → GenAI Gateway API
+                                                      ├── copilot-agent → GitHub API
+                                                      └── copilot (CLI) → Copilot API (via binary)
+                                                 ↓
+                                          Secrets Manager:
+                                            - LARK_APP_ID/SECRET
+                                            - COPILOT_GITHUB_TOKEN (fine-grained PAT)
+                                            - GITHUB_TOKEN (for gh CLI)
+                                            - GENAI_GATEWAY_URL
 ```
 
-### Implementation Steps
+### Dockerfile Changes
 
-1. Add engine availability check — if `copilot` engine selected in cloud, return friendly error
-2. Verify GenAI Gateway is accessible from external networks (or add proxy)
-3. Deploy to Railway:
-   - Connect GitHub repo
-   - Set env vars: `LARK_APP_ID`, `LARK_APP_SECRET`, `LARK_VERIFICATION_TOKEN`, `LARK_ENCRYPT_KEY`, `GITHUB_TOKEN`, `GENAI_GATEWAY_URL`
-   - Get stable public URL
-4. Update Lark app webhook URL from ngrok → Railway URL
-5. Verify bot responds to all 3 commands (`genspec`, `agent`, `help`)
+Add Copilot CLI binary + gh CLI to the runtime image:
 
-### Engine Availability Guard
+```dockerfile
+# In runtime stage, after COPY --from=builder
+RUN apt-get update && apt-get install -y --no-install-recommends curl git \
+    && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
+       | dd of=/usr/share/keyrings/githubcli-archive-keyring.gpg \
+    && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
+       > /etc/apt/sources.list.d/github-cli.list \
+    && apt-get update && apt-get install -y gh \
+    && rm -rf /var/lib/apt/lists/*
 
-```python
-# In bot_integration.py
-CLOUD_AVAILABLE_ENGINES = {"gemini", "copilot-agent"}
+# Install Copilot CLI (downloaded by gh on first use, or pre-install)
+RUN gh copilot --version 2>/dev/null || true
+# Alternative: direct binary download
+# RUN curl -fsSL https://github.com/github/copilot-cli/releases/latest/download/copilot-linux-amd64 \
+#     -o /usr/local/bin/copilot && chmod +x /usr/local/bin/copilot
+```
 
-def check_engine_availability(engine: str) -> Optional[str]:
-    """Returns error message if engine unavailable, None if OK."""
-    if engine == "copilot" and os.environ.get("DEPLOYMENT_ENV") == "cloud":
-        return ("⚠️ `copilot` engine requires local Copilot CLI and is not available "
-                "in cloud deployment. Use `--engine gemini` or `--engine copilot-agent` instead.")
-    return None
+### Token Requirements
+
+Create a **fine-grained PAT** (github.com → Settings → Developer settings → Fine-grained tokens):
+- Repository access: `panlina-cmd/fpr-fprtckt`
+- Permissions:
+  - **Copilot Requests**: Read (for Copilot CLI)
+  - **Contents**: Read/Write (for git operations)
+  - **Pull requests**: Read/Write (for PR creation)
+  - **Issues**: Read/Write (for copilot-agent flow)
+
+Store as `COPILOT_GITHUB_TOKEN` in AWS Secrets Manager.
+
+### Skill Installation in Container
+
+The Copilot CLI needs the testgen skill available. Options:
+- **A. Bake into Docker image**: COPY skill files to `/home/app/.github/skills/testgen-fprtckt/`
+- **B. Reference via --plugin-dir**: Doesn't work (requires plugin.yaml structure)
+
+Decision: Option A — include skill in image.
+
+```dockerfile
+COPY skills/testgen-fprtckt/ /home/app/.github/skills/testgen-fprtckt/
 ```
 
 ### GenAI Gateway Access
 
-Current gateway: `https://genai.stg.tvlk-data.com/chat/completions`
+Current: `https://genai.stg.tvlk-data.com/chat/completions` (likely internal)
 
-This is a staging endpoint — likely internal. Options:
-- **A. Verify it's publicly accessible** (test from external network)
-- **B. If internal only: use public Gemini API directly** (needs API key change)
-- **C. If internal only: deploy bot inside Traveloka VPC instead** (Option A from previous design)
+Since deploying to ECS within Traveloka VPC, this should be accessible. If not:
+- Deploy ECS task in same VPC/subnet as staging services
+- Or use VPC endpoint / NAT gateway to reach internal services
 
-Decision: Test accessibility first. If blocked, fall back to public Gemini API with a separate key.
+### Implementation Steps
+
+1. Update Dockerfile: add gh CLI + copilot binary + skill files
+2. Create fine-grained PAT with Copilot Requests permission
+3. Follow `deploy/aws-setup.md` for ECS infrastructure
+4. Add `COPILOT_GITHUB_TOKEN` to Secrets Manager
+5. Deploy and verify all 3 engines work
+6. Update Lark app webhook URL → ALB endpoint
 
 ---
 
-## Part 2: Traffic Recording for AI Test Generation
+## Part 2: Real Traffic Recording
 
 ### Goal
 
-Capture real request/response pairs from the fprtckt service and convert them into a format the AI test generator can use as "seed context" — enabling it to write tests with realistic payloads and accurate assertions.
+Capture real production/staging traffic to fprtckt service as seed data for AI test generation — real payloads from real users, not synthetic test data.
 
-### Existing Infrastructure
+### Existing Infrastructure Assessment
 
-fpr-fprtckt already has a Mountebank recording system:
+The repo's Mountebank setup records **downstream** traffic (fprtckt → external services), not inbound. We need the reverse: **inbound** requests to fprtckt and their responses.
 
-```
-service-test/service/fprtckt/test-infrastructure/
-├── data/mountebank-mbdb/25252/
-│   ├── imposter.json          (305 stub predicates — downstream services)
-│   └── stubs/                 (305 recorded request/response pairs)
-├── data/haproxy/
-│   ├── conf-proxy-recording/  (HAProxy routes to Mountebank as proxy)
-│   └── conf-proxy-playback/   (HAProxy routes to Mountebank for replay)
-└── docker-compose.yml         (full infra: HAProxy, Mountebank, LocalStack, DNS)
-```
+### Approach Options
 
-**Key insight:** The existing stubs record **downstream** traffic (fprtckt → external services), NOT the inbound API requests to fprtckt itself. They are used for playback during service tests — mocking external dependencies.
+#### Option A: Istio/Envoy Sidecar Mirroring (Recommended for Traveloka)
 
-### What We Actually Need
-
-For AI test generation, we need **inbound** request/response pairs:
-- Client → fprtckt API request (the test input)
-- fprtckt → Client response (the expected output for assertions)
-
-### Approach: Shadow Replay as Traffic Source
-
-The shadow replay feature (PR #1624) already does this:
-1. Sends requests from `test-cases.json` to both baseline and candidate
-2. Captures both responses
-3. Compares them
-
-**We can reuse this data flow:**
-- The 333 test cases in `test-cases.json` ARE our recorded traffic (request payloads)
-- The responses from staging ARE our expected outputs
-- We just need to capture and format them for the AI context agent
-
-### Recording Pipeline Design
+If fprtckt runs on Kubernetes with Istio service mesh:
 
 ```
-Phase 1: Capture (one-time or periodic)
-─────────────────────────────────────────
-test-cases.json → send to staging → capture responses → store as seed data
-
-Phase 2: Feed to AI
-─────────────────────────────────────────
-seed data → context_agent → enriched prompt → AI generates tests
+Production traffic → Istio Proxy → fprtckt service
+                        ↓ (mirror)
+                    Recording sink (captures request + response)
 ```
 
-### Implementation: Record Script
+Istio `VirtualService` with traffic mirroring:
+```yaml
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+spec:
+  http:
+  - route:
+    - destination:
+        host: fprtckt
+    mirror:
+      host: fprtckt-recorder
+    mirrorPercentage:
+      value: 10  # Mirror 10% of traffic
+```
 
-A Python script that:
-1. Reads `test-cases.json` (333 entries with endpoint, apiPath, requestPath)
-2. Sends each request to staging (`https://fprtckt.fpr.stg-tvlk.cloud`)
-3. Captures the response
-4. Writes a consolidated seed file per endpoint
+**Pros:** Zero code change to fprtckt, production-realistic, configurable percentage
+**Cons:** Needs K8s/Istio access, recorder service to build
 
-**Output format** (AI-readable):
+#### Option B: Application-Level Recording (Servlet Filter / Spring Interceptor)
+
+Add a recording interceptor in fprtckt's Spring Boot app:
+
+```java
+@Component
+@ConditionalOnProperty("shadow.recording.enabled")
+public class TrafficRecordingFilter implements Filter {
+    public void doFilter(request, response, chain) {
+        // Capture request body
+        // Let request through
+        chain.doFilter(request, response);
+        // Capture response body
+        // Write to file/S3
+    }
+}
+```
+
+Enable via config: `-Dshadow.recording.enabled=true`
+
+**Pros:** Full control, captures exact request/response pair, works in any environment
+**Cons:** Requires code change + deploy to staging, adds latency
+
+#### Option C: HAProxy/Nginx Access Log with Body Capture (Simplest)
+
+If there's a reverse proxy (HAProxy/Nginx/ALB) in front of fprtckt in staging:
+
+```
+Client → HAProxy/Nginx (log full request+response) → fprtckt
+              ↓
+         Access log with body (custom log format)
+```
+
+For ALB: enable access logging to S3, but ALB doesn't capture request/response bodies.
+For Nginx: `mirror` directive + lua body capture.
+
+**Pros:** No app code change
+**Cons:** Limited body capture depending on proxy capabilities
+
+#### Option D: GoReplay (gor) — Traffic Capture at Network Level
+
+Install `gor` on the staging host/pod:
+
+```bash
+# Capture traffic on port 8080, write to file
+gor --input-raw :8080 --output-file requests.gor
+
+# Replay later
+gor --input-file requests.gor --output-http http://localhost:8080
+```
+
+**Pros:** Zero code change, captures raw TCP, can replay
+**Cons:** Needs host/pod access, binary installation, raw format needs parsing
+
+### Recommended Approach for POC
+
+**Option B (Spring Interceptor)** for staging — most practical because:
+1. Full control over what's captured (specific endpoints only)
+2. Can filter sensitive data before recording
+3. Output directly in the JSON format needed by AI context agent
+4. Can be toggled on/off via Spring config (zero risk to production)
+5. Run on staging only — never enable in production
+
+### Recording Format (AI-friendly)
 
 ```json
 {
-  "endpoint": "bundling",
-  "apiPath": "/calculate/bundling",
+  "endpoint": "/calculate/bundling",
+  "method": "POST",
   "recordings": [
     {
-      "testCase": "bulkComplexCondition...",
-      "request": { ... },
-      "response": { "status": 200, "body": { ... } },
-      "recordedAt": "2026-06-03T10:00:00Z"
+      "id": "rec-001",
+      "timestamp": "2026-06-03T10:00:00Z",
+      "request": {
+        "headers": { "Content-Type": "application/json" },
+        "body": { ... }
+      },
+      "response": {
+        "status": 200,
+        "headers": { "Content-Type": "application/json" },
+        "body": { ... }
+      },
+      "latencyMs": 45
     }
   ]
 }
 ```
 
-### Where Recordings Live
+### Implementation Steps
 
-```
-service-test/service/fprtckt/shadow-replay/recordings/
-├── bundling.json              (16 recordings)
-├── connectingREST.json        (261 recordings)
-├── decipher.json              (2 recordings)
-├── nonconnecting.json         (35 recordings)
-├── pricingSimulator.json      (1 recording)
-├── ticketoptionbasicinventory.json (17 recordings)
-└── ticketoptionbasicinventorydecipher.json (1 recording)
-```
+1. **Create recording filter** in fprtckt (Spring Boot interceptor)
+   - Only records specified endpoints (configurable)
+   - Writes to local file or S3 bucket
+   - Configurable sample rate (e.g., 1 in 10 requests)
+   - Auto-redacts sensitive fields (PII, tokens)
 
-### Integration with Context Agent
+2. **Deploy to staging** with recording enabled
+   - `shadow.recording.enabled=true`
+   - `shadow.recording.endpoints=/calculate/bundling,/calculate/connecting/agentfare,...`
+   - `shadow.recording.sample-rate=0.1`
+   - `shadow.recording.output=s3://testgen-recordings/fprtckt/`
 
-The `context_agent` in the LangGraph pipeline currently reads:
-- PRD document
-- Design documents
-- Code files from the repo
+3. **Conversion script** — reads recordings, formats for AI context agent
+   - Truncates large responses (keep structure, limit to 2KB per response)
+   - Groups by endpoint
+   - Outputs to `recordings/` directory
 
-Add: **recorded traffic as a new context source type**
+4. **Integrate with context agent** — load relevant recordings as context
 
-```python
-# In context_agent or bot_integration.py
-def load_traffic_recordings(endpoint: str) -> str:
-    """Load recorded traffic for a specific endpoint as context."""
-    recording_path = f"service-test/service/fprtckt/shadow-replay/recordings/{endpoint}.json"
-    # Fetch from GitHub API
-    content = gh_get_file_content(REPO, recording_path)
-    # Summarize for token efficiency (first 5 recordings, truncate large responses)
-    return format_recordings_for_context(content, max_recordings=5)
-```
+### Alternative Quick-Start (No Code Change)
 
-### Alternative Considered: Live Recording Mode
+If adding a filter is too heavy for POC, use the **shadow replay approach** as a proxy:
+- Run shadow replay against staging with ALL test cases
+- Capture the responses (which are real staging responses)
+- This gives us 333 real response snapshots without any fprtckt code change
 
-For future (not POC scope):
-- Add a `record` Lark bot command that starts a recording session
-- Routes traffic through Mountebank in proxy mode
-- Captures new stubs automatically
-- Useful when new endpoints are added
+The difference from "using existing tests": the responses ARE from real staging (with real downstream data), we're just using known request payloads to trigger them. For POC this may be sufficient.
 
 ---
 
@@ -212,18 +279,19 @@ For future (not POC scope):
 
 | Item | Priority | Effort |
 |------|----------|--------|
-| Railway deployment (bot online) | P0 | 1-2 hours |
-| Engine availability guard | P0 | 15 min |
-| GenAI Gateway accessibility test | P0 | 15 min |
-| Traffic recording script | P1 | 2-3 hours |
+| ECS deployment (all 3 engines) | P0 | 3-4 hours |
+| Copilot CLI in Docker (binary + token) | P0 | 1 hour |
+| Skill baked into image | P0 | 15 min |
+| Fine-grained PAT creation | P0 | 15 min |
+| Quick-start recordings (shadow replay capture) | P1 | 2-3 hours |
+| Spring recording filter (real traffic) | P2 | 1-2 days |
 | Context agent integration | P1 | 1-2 hours |
-| Live recording mode | P2 (future) | TBD |
 
 ### Success Criteria
 
-1. Bot accessible via stable URL (not ngrok)
-2. `genspec` and `agent` commands work from Lark without local laptop
-3. Traffic recording script produces seed files for all 7 endpoints
+1. Bot accessible via stable ALB URL (not ngrok)
+2. All 3 engines work from Lark (gemini, copilot, copilot-agent)
+3. At minimum: staging response snapshots captured for top endpoints
 4. Context agent can include recorded traffic in its output
 
 ---
@@ -232,7 +300,8 @@ For future (not POC scope):
 
 | Risk | Mitigation |
 |------|-----------|
-| GenAI Gateway not accessible from Railway | Fall back to public Gemini API |
-| Staging service blocks external requests | Run recording script from within VPN/local |
-| Large response bodies blow token budget | Truncate responses to first 2KB, keep structure |
-| Railway free tier limits | Upgrade to paid ($5/mo) or migrate to ECS |
+| Fine-grained PAT doesn't support Copilot Requests | Use OAuth token from `gh auth` (test first) |
+| Copilot CLI binary not available for linux-amd64 | Use `gh copilot` extension which downloads it |
+| GenAI Gateway not reachable from ECS | Deploy in same VPC/subnet |
+| Recording in staging affects performance | Sample rate + async write + staging-only |
+| Sensitive data in recordings | Auto-redact PII fields before storage |
