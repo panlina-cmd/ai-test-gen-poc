@@ -861,7 +861,9 @@ def dispatch(
                 )
             
             # Parse multiple --flags from raw_arg
-            sources = {}
+            # Note: --pr can appear multiple times for cross-repo support
+            sources = {}  # key → value (single) or key → list (for --pr)
+            pr_list = []  # collect all --pr values
             engine = "gemini"  # default engine
             flags = re.split(r'--(prd|pr|design|tech|context|engine)\s+', raw_arg)
             
@@ -877,6 +879,8 @@ def dispatch(
                         if remainder:
                             sources.setdefault("text", "")
                             sources["text"] += " " + remainder
+                    elif key == "pr":
+                        pr_list.append(value)
                     else:
                         normalized_key = "design" if key == "tech" else key
                         sources[normalized_key] = value
@@ -885,6 +889,9 @@ def dispatch(
                     sources["text"] = flags[0].strip()
             else:
                 sources["text"] = raw_arg.strip()
+            
+            if pr_list:
+                sources["pr"] = pr_list
             
             # Determine trigger type
             if "pr" in sources:
@@ -901,7 +908,9 @@ def dispatch(
             if "design" in sources:
                 input_parts.append(f"[Tech Design]\n{sources['design']}")
             if "pr" in sources:
-                input_parts.append(f"[PR]\n{sources['pr']}")
+                pr_values = sources["pr"] if isinstance(sources["pr"], list) else [sources["pr"]]
+                for pr_val in pr_values:
+                    input_parts.append(f"[PR]\n{pr_val}")
             if "context" in sources:
                 input_parts.append(f"[Additional Context]\n{sources['context']}")
             if "text" in sources:
@@ -924,7 +933,13 @@ def dispatch(
             )
             
             engine_label = "🧑‍💻 Copilot CLI" if engine == "copilot" else ("🤖 Copilot Agent" if engine == "copilot-agent" else "🤖 Gemini")
-            source_labels = [f"`--{k}`: {v[:60]}..." for k, v in sources.items()]
+            source_labels = []
+            for k, v in sources.items():
+                if isinstance(v, list):
+                    for item in v:
+                        source_labels.append(f"`--{k}`: {item[:60]}...")
+                else:
+                    source_labels.append(f"`--{k}`: {v[:60]}...")
             return Reply(
                 text=(
                     f"{engine_label} **Pipeline Launched** → will auto-create PR\n\n"
