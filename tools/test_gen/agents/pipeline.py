@@ -269,6 +269,32 @@ Generate a YAML test specification following these rules:
 
 {get_service_knowledge()}
 
+## Coverage Completeness Rules (CRITICAL):
+
+1. CROSS-REPO AWARENESS: If diffs come from multiple repos, ensure tests cover the
+   INTEGRATION points between them (e.g., if Tool changes pricing config format and
+   Tckt consumes it, test that Tckt handles both old and new format).
+
+2. DIMENSION EXHAUSTIVENESS: For EACH identified feature, check the Test Coverage Checklist
+   in the input and generate scenarios covering ALL applicable dimensions:
+   - Pricing modes: AP (Autopilot) AND BP (Baseline Pricing) if the change affects pricing flow
+   - Passenger types: single adult, adult+child, adult+child+infant
+   - Experiments: feature ON (treatment), feature OFF (control), no experiment configured
+   - Ticket options: Original AND Upsell
+
+3. MULTIPAX COMPLETENESS: When a feature affects pricing calculation, ALWAYS generate:
+   - Adult-only case (baseline)
+   - Adult + Child case (verify child ratio applied correctly)
+   - Adult + Child + Infant case (verify infant has zero/minimal fare)
+
+4. EXPERIMENT COVERAGE: If the feature involves any experiment/feature flag:
+   - Test with experiment enabled (treatment group)
+   - Test with experiment disabled (control group)
+   - Test without experiment configured at all
+
+5. GAP IDENTIFICATION: If existing test coverage is provided, compare your scenarios against it.
+   Focus on NEW dimensions introduced by this change, not duplicating existing tests.
+
 ## Test Design Techniques (from test-master knowledge):
 - Equivalence partitioning: normal / boundary / invalid values
 - Boundary value analysis: min-1, min, min+1, max-1, max, max+1

@@ -35,43 +35,70 @@ SPEC_FILE_DIR = "service-test/src/test/java/fprtckt/ai-generated"
 
 def generate_spec(
     *,
-    pr_number: int,
+    pr_number: int = 0,
+    pr_refs: Optional[list[dict[str, Any]]] = None,
     domain_context: dict[str, Any],
     project_root: Optional[Path] = None,
     lark_chat_id: Optional[str] = None,
 ) -> dict[str, Any]:
-    """Analyze a PR and generate a YAML test spec via the multi-agent pipeline.
+    """Analyze PR(s) and generate a YAML test spec via the multi-agent pipeline.
 
-    Flow:
-    1. Fetch PR metadata + diff
-    2. Fetch PRD content from Lark wiki link in PR body
-    3. Load wiremock seed traffic relevant to affected endpoints
-    4. Build rich input text (PRD + diff summary + seeds + domain context)
-    5. Run LangGraph pipeline (6 agents with self-review loop)
-    6. Commit spec.yaml to PR branch
-    7. Post PR comment with spec summary + pipeline metrics
-    8. Send Lark notification (optional)
+    Supports single PR (legacy) or multiple PRs across repos.
+
+    Args:
+        pr_number: Legacy single PR number (used if pr_refs not provided)
+        pr_refs: List of {"repo": str, "number": int} for multi-PR support
+        domain_context: Domain configuration from domain-context.yaml
+        project_root: Project root path
+        lark_chat_id: Optional Lark chat for notifications
 
     Returns: {"spec_path": str, "pr_comment_id": int, "spec": dict, "pipeline_state": dict}
     """
     gh = github_client.get_client()
     project_root = project_root or Path(__file__).resolve().parents[3]
 
-    # 1. Get PR info
+    # Normalize pr_refs (backward compat with single pr_number)
+    if not pr_refs:
+        default_repo = os.environ.get("POC_GITHUB_REPO", "traveloka/fpr-fprtckt")
+        pr_refs = [{"repo": default_repo, "number": pr_number}]
+    primary_pr = pr_refs[0]
+    pr_number = primary_pr["number"]
+
+    # 1. Get primary PR info (for branch, body, title)
     pr_info = gh.get_pr(pr_number=pr_number)
     branch = pr_info.get("branch", "")
     pr_body = pr_info.get("body", "") or ""
     pr_title = pr_info.get("title", "")
 
-    # 2. Fetch PR diff (summarize per-module for large PRs)
-    pr_diff = gh.get_pr_diff(pr_number=pr_number)
-    diff_summary = _summarize_diff_by_module(pr_diff, pr_info.get("files", []))
+    # 2. Fetch diffs from ALL PRs (cross-repo support)
+    diff_parts = []
+    for ref in pr_refs:
+        ref_repo = ref["repo"]
+        ref_num = ref["number"]
+        try:
+            if ref_repo == gh.repo_name:
+                pr_diff = gh.get_pr_diff(pr_number=ref_num)
+                ref_pr_info = pr_info if ref_num == pr_number else gh.get_pr(pr_number=ref_num)
+            else:
+                pr_diff = _fetch_cross_repo_diff(ref_repo, ref_num)
+                ref_pr_info = {"files": []}
+            module_summary = _summarize_diff_by_module(pr_diff, ref_pr_info.get("files", []))
+            diff_parts.append(f"### {ref_repo} PR #{ref_num}\n{module_summary}")
+        except Exception as exc:
+            log.warning("Failed to fetch diff for %s#%d: %s", ref_repo, ref_num, exc)
+            diff_parts.append(f"### {ref_repo} PR #{ref_num}\n(failed to fetch: {exc})")
+
+    diff_summary = "\n\n".join(diff_parts)
 
     # 3. Fetch PRD from Lark wiki URL in PR body
     prd_content = _fetch_prd_content(pr_body)
 
     # 4. Load relevant wiremock seed traffic
-    seeds_text = _load_seed_traffic(pr_diff, domain_context, project_root)
+    primary_diff = gh.get_pr_diff(pr_number=pr_number) if pr_refs else ""
+    seeds_text = _load_seed_traffic(primary_diff, domain_context, project_root)
+
+    # 4b. Load existing test patterns for reference
+    existing_patterns = _load_existing_test_patterns(diff_summary, project_root)
 
     # 5. Build rich input for the pipeline
     pipeline_input = _build_pipeline_input(
@@ -82,6 +109,7 @@ def generate_spec(
         diff_summary=diff_summary,
         seeds_text=seeds_text,
         domain_context=domain_context,
+        existing_patterns=existing_patterns,
     )
 
     # 6. Run LangGraph pipeline (with real-time Lark progress if configured)
@@ -481,6 +509,78 @@ def _fallback_direct_generation(input_text: str) -> dict[str, Any]:
 # ─────────────────────── context enrichment ───────────────────────
 
 
+def _fetch_cross_repo_diff(repo: str, pr_number: int) -> str:
+    """Fetch PR diff from a different repo using PyGithub or gh CLI."""
+    import subprocess
+    try:
+        result = subprocess.run(
+            ["gh", "pr", "diff", str(pr_number), "--repo", repo],
+            capture_output=True, text=True, timeout=30,
+        )
+        if result.returncode == 0:
+            return result.stdout
+        log.warning("gh pr diff failed for %s#%d: %s", repo, pr_number, result.stderr[:200])
+        return f"(diff unavailable: {result.stderr[:100]})"
+    except Exception as exc:
+        log.warning("Cross-repo diff fetch failed for %s#%d: %s", repo, pr_number, exc)
+        return f"(diff unavailable: {exc})"
+
+
+def _load_existing_test_patterns(diff_summary: str, project_root: Path) -> str:
+    """Load existing .feature scenario names from the test directory as reference context.
+
+    Examines the diff to identify affected endpoints, then loads scenario names
+    from those endpoint directories.
+    """
+    import re as _re
+
+    service_test_dir = project_root / "service-test" / "src" / "test" / "java" / "fprtckt"
+    if not service_test_dir.exists():
+        # Try code_paths.repo_root from domain context
+        alt_root = Path(os.path.expanduser("~/IdeaProjects/fpr-fprtckt"))
+        service_test_dir = alt_root / "service-test" / "src" / "test" / "java" / "fprtckt"
+        if not service_test_dir.exists():
+            return ""
+
+    # Find feature files in fprtckt test dirs (excluding ai-generated)
+    patterns = []
+    feature_files = list(service_test_dir.glob("**/*.feature"))
+    feature_files = [f for f in feature_files if "ai-generated" not in str(f)]
+
+    # Extract scenario names from each file (max 2000 chars total)
+    total_chars = 0
+    MAX_CHARS = 2000
+
+    for feat_file in sorted(feature_files)[:20]:  # limit to 20 files
+        rel_path = feat_file.relative_to(service_test_dir)
+        scenarios = []
+        try:
+            content = feat_file.read_text(errors="ignore")
+            for line in content.split("\n"):
+                line = line.strip()
+                if line.startswith("Scenario:") or line.startswith("Scenario Outline:"):
+                    name = line.split(":", 1)[1].strip()
+                    scenarios.append(name)
+        except Exception:
+            continue
+
+        if not scenarios:
+            continue
+
+        section = f"### {rel_path.parts[0]}/ ({len(scenarios)} scenarios)\n"
+        section += "\n".join(f"- {s}" for s in scenarios[:15])
+        if len(scenarios) > 15:
+            section += f"\n- ... and {len(scenarios) - 15} more"
+        section += "\n"
+
+        if total_chars + len(section) > MAX_CHARS:
+            break
+        patterns.append(section)
+        total_chars += len(section)
+
+    return "\n".join(patterns) if patterns else ""
+
+
 def _fetch_prd_content(pr_body: str) -> str:
     """Extract Lark wiki URL from PR body and fetch the PRD document content."""
     import re
@@ -726,6 +826,7 @@ def _build_pipeline_input(
     diff_summary: str,
     seeds_text: str,
     domain_context: dict[str, Any],
+    existing_patterns: str = "",
 ) -> str:
     """Build the enriched input text for the LangGraph pipeline.
 
@@ -747,6 +848,10 @@ def _build_pipeline_input(
     if diff_summary:
         parts.append(f"## Code Changes\n{diff_summary}\n")
 
+    # Existing test coverage (reference for the generator)
+    if existing_patterns:
+        parts.append(f"## Existing Test Coverage (reference — do NOT duplicate these)\n{existing_patterns}\n")
+
     # Seed traffic
     if seeds_text:
         parts.append(f"## Seed Traffic (recorded request/response pairs)\n{seeds_text}\n")
@@ -758,6 +863,18 @@ def _build_pipeline_input(
         for inv in invariants:
             parts.append(f"- {inv}")
         parts.append("")
+
+    # Test coverage checklist (critical for comprehensive coverage)
+    checklist = domain_context.get("test_coverage_checklist", {})
+    if checklist:
+        parts.append("## Test Coverage Checklist (MUST consider all applicable dimensions)\n")
+        parts.append("For each feature change, ensure tests cover these dimensions where applicable.")
+        parts.append("For each dimension, either (a) include a test scenario, or (b) explicitly note 'N/A — [reason]'.\n")
+        for category, items in checklist.items():
+            parts.append(f"### {category.replace('_', ' ').title()}")
+            for item in items:
+                parts.append(f"- {item}")
+            parts.append("")
 
     # Negative test dimensions
     neg_dims = domain_context.get("negative_test_dimensions", [])

@@ -688,6 +688,125 @@ def format_error_reply(code: str, message: str, run_id: Optional[str] = None) ->
     return body + _footer(run_id)
 
 
+# ─────────────────────────── natural language classifier ──────────────────
+
+
+def _classify_natural_language(
+    text: str,
+    thread_id: str,
+    chat_id: str,
+    store: Any,
+) -> dict[str, Any]:
+    """Use LLM to classify natural language intent and extract entities.
+
+    Returns:
+        {
+            "intent": "generate" | "refine" | "status" | "help" | "clarify",
+            "entities": {
+                "prd_url": str | None,
+                "design_url": str | None,
+                "pr_refs": [{"repo": str, "number": int}],
+                "feedback": str | None,
+                "description": str | None,
+                "engine": str,
+            },
+            "question": str | None,  # if intent=clarify
+        }
+    """
+    from .agents.llm_client import call_agent_llm
+
+    # Check thread context for ongoing conversations
+    from .agents.bot_integration import _active_runs
+    has_active_run = bool(
+        _active_runs.get(thread_id) or _active_runs.get(chat_id)
+    )
+
+    system = """You are the intent classifier for a test generation bot (fprtckt service).
+Given a developer's message (often in Chinese), extract structured intent.
+
+## Intent Types:
+- "generate": User wants to create new test cases (mentions PRD, PR, feature, 生成, 测试)
+- "refine": User wants to improve/modify existing tests (mentions 补充, 缺少, 加上, 改一下, 不完整)
+- "status": User asks about progress (进度, 跑完了吗, status)
+- "help": User asks how to use the bot (怎么用, help, 帮助)
+- "clarify": Critical info is missing and you need to ask (no PRD/PR/description at all)
+
+## Entity Extraction:
+- URLs containing "lark" or "larksuite" or "wiki" → prd_url (if doc/PRD) or design_url (if tech design)
+- GitHub PR URLs (github.com/.../pull/N) or "#1234" or "PR 1234" → pr_refs
+- Repo names like "fpr-tool", "fpr-fprtckt", "fpr-inventory", "tool repo" → repo in pr_ref
+- Feedback phrases (缺少X, 加上Y, 补充Z, missing, add) → feedback text
+- Feature descriptions → description
+
+## Rules:
+- If user mentions "refine" keywords AND there's an active run → intent=refine
+- If user provides at least ONE of (url, pr_ref, description) → intent=generate
+- If message is too vague (single word, greeting only) → intent=clarify
+- Default engine is "gemini" unless user says "copilot"
+- For pr_refs, use "traveloka/fpr-fprtckt" as default repo unless another is specified
+- "tool repo" or "fpr-tool" → "traveloka/fpr-tool"
+
+Output strict JSON only. No markdown."""
+
+    user = f"""Active run in thread: {has_active_run}
+Message: {text}
+
+Extract intent and entities as JSON."""
+
+    try:
+        response = call_agent_llm(system, user)
+        result = json.loads(response)
+        # Ensure required fields
+        result.setdefault("intent", "help")
+        result.setdefault("entities", {})
+        result["entities"].setdefault("pr_refs", [])
+        result["entities"].setdefault("engine", "gemini")
+        return result
+    except (json.JSONDecodeError, Exception) as exc:
+        log.warning("NL classification failed: %s, falling back to help", exc)
+        # Fallback: try simple heuristic
+        return _heuristic_classify(text, has_active_run)
+
+
+def _heuristic_classify(text: str, has_active_run: bool) -> dict[str, Any]:
+    """Simple regex-based fallback when LLM classification fails."""
+    import re as _re
+
+    entities: dict[str, Any] = {"pr_refs": [], "engine": "gemini"}
+    lower = text.lower()
+
+    # Extract URLs
+    urls = _re.findall(r'https?://[^\s<>"]+', text)
+    for url in urls:
+        if "lark" in url or "larksuite" in url:
+            if "design" in lower or "tech" in lower:
+                entities["design_url"] = url
+            else:
+                entities["prd_url"] = url
+        elif "github.com" in url and "/pull/" in url:
+            match = _re.search(r'github\.com/([^/]+/[^/]+)/pull/(\d+)', url)
+            if match:
+                entities["pr_refs"].append({"repo": match.group(1), "number": int(match.group(2))})
+
+    # Extract PR numbers
+    pr_matches = _re.findall(r'#(\d+)', text)
+    for pr_num in pr_matches:
+        if not any(p["number"] == int(pr_num) for p in entities["pr_refs"]):
+            entities["pr_refs"].append({"repo": "traveloka/fpr-fprtckt", "number": int(pr_num)})
+
+    # Determine intent
+    refine_keywords = ["缺少", "补充", "加上", "不完整", "missing", "add more", "refine", "改"]
+    if has_active_run and any(kw in lower for kw in refine_keywords):
+        entities["feedback"] = text
+        return {"intent": "refine", "entities": entities}
+
+    if urls or entities["pr_refs"] or len(text) > 20:
+        entities["description"] = text
+        return {"intent": "generate", "entities": entities}
+
+    return {"intent": "clarify", "entities": entities, "question": "请提供更多信息，比如 PRD 链接、PR 号码或功能描述。"}
+
+
 # ─────────────────────────── dispatch ─────────────────────────────────────
 
 
@@ -968,8 +1087,113 @@ def dispatch(
                 return Reply(text="♻️ **Run reset.** Start a new one with `@testgen genspec`.")
             return Reply(text="No active run to reset.")
 
+        # Route to NL if the message is clearly conversational (not a failed command attempt)
+        _first_word = command.raw_text.split()[0] if command.raw_text.split() else ""
+        _is_conversational = (
+            len(command.raw_text.split()) >= 5
+            and not _first_word.startswith("/")
+            and "-" not in _first_word
+            and len(_first_word) > 4
+        )
+        if command.name == "natural" or (command.name == UNKNOWN and _is_conversational):
+            # Natural language input → use LLM to classify intent and extract entities
+            nl_result = _classify_natural_language(
+                text=command.raw_text,
+                thread_id=thread_id,
+                chat_id=chat_id,
+                store=store,
+            )
+
+            intent = nl_result.get("intent", "help")
+            entities = nl_result.get("entities", {})
+
+            if intent == "generate":
+                # Reconstruct as genspec and execute pipeline
+                input_parts = []
+                if entities.get("prd_url"):
+                    input_parts.append(f"[PRD]\n{entities['prd_url']}")
+                if entities.get("design_url"):
+                    input_parts.append(f"[Tech Design]\n{entities['design_url']}")
+                pr_refs = entities.get("pr_refs", [])
+                if pr_refs:
+                    for pr_ref in pr_refs:
+                        repo = pr_ref.get("repo", "")
+                        num = pr_ref.get("number", "")
+                        input_parts.append(f"[PR]\n{repo}#{num}" if repo else f"[PR]\n#{num}")
+                if entities.get("description"):
+                    input_parts.append(entities["description"])
+                # Fallback: use the raw text if no structured entities found
+                if not input_parts:
+                    input_parts.append(command.raw_text)
+
+                input_text = "\n\n---\n\n".join(input_parts)
+                trigger_type = "pr" if pr_refs else "genspec"
+                engine = entities.get("engine", "gemini")
+
+                from .agents.bot_integration import run_agent_pipeline_async
+                im_client = _im_client()
+
+                run_agent_pipeline_async(
+                    input_text=input_text,
+                    trigger_type=trigger_type,
+                    chat_id=chat_id,
+                    message_id=message_id,
+                    im_client=im_client,
+                    thread_id=thread_id,
+                    engine=engine,
+                )
+
+                engine_label = {"copilot": "🧑‍💻 Copilot CLI", "copilot-agent": "🤖 Copilot Agent"}.get(engine, "🤖 Gemini")
+                pr_labels = ', '.join(f"{p.get('repo', '')}#{p['number']}" for p in pr_refs)
+                return Reply(
+                    text=(
+                        f"{engine_label} **Pipeline Launched** (via natural language)\n\n"
+                        f"🧠 Understood:\n"
+                        + (f"  • PRD: {entities.get('prd_url', 'N/A')}\n" if entities.get('prd_url') else "")
+                        + (f"  • Design: {entities.get('design_url', 'N/A')}\n" if entities.get('design_url') else "")
+                        + (f"  • PRs: {pr_labels}\n" if pr_refs else "")
+                        + "\nProgress updates will follow in this thread."
+                    )
+                )
+
+            elif intent == "refine":
+                feedback_text = entities.get("feedback", command.raw_text)
+                # Check if there's an active run to refine
+                from .agents.bot_integration import _active_runs, refine_and_update_pr
+                run_state = _active_runs.get(thread_id) or _active_runs.get(chat_id)
+                if not run_state:
+                    return Reply(
+                        text="📝 收到反馈，但当前 thread 没有活跃的 genspec run。\n"
+                             "请先用 `genspec` 生成测试，或在之前的 thread 中回复。",
+                        is_error=True,
+                    )
+                im_client = _im_client()
+                refine_and_update_pr(
+                    feedback=feedback_text,
+                    chat_id=chat_id,
+                    message_id=message_id,
+                    im_client=im_client,
+                    thread_id=thread_id,
+                )
+                return Reply(text=f"📝 **Refining** with feedback: {feedback_text[:100]}...")
+
+            elif intent == "clarify":
+                question = nl_result.get("question", "请提供更多信息，比如 PRD 链接或 PR 号码。")
+                return Reply(text=f"🤔 {question}")
+
+            elif intent == "status":
+                # Redirect to status handler
+                status_cmd = Command(name="status", args=[], raw_text="status")
+                return dispatch(status_cmd, thread_id, sender_open_id,
+                               chat_id=chat_id, message_id=message_id,
+                               store=store, domain_context=domain_context)
+
+            else:
+                return Reply(text=format_help_reply())
+
         # Unknown command
-        return Reply(text=format_unknown_reply(command.raw_text), is_error=True)
+        if command.name == UNKNOWN:
+            return Reply(text=format_unknown_reply(command.raw_text), is_error=True)
 
     except Exception as exc:
         log.exception("Dispatch error: %s", exc)

@@ -61,6 +61,42 @@ prompt_hints: |
     4. Always include a Background that sets `* url fprtckt.host` and
        reads request data from a co-located JSON file.
 
+# Test coverage dimensions — the generator MUST consider all applicable dimensions
+test_coverage_checklist:
+  pricing_modes:
+    - "AP (Autopilot) — automated pricing with rules/experiments"
+    - "BP (Baseline Pricing) — manual/fixed pricing as fallback"
+  passenger_types:
+    - "Single pax (adult only)"
+    - "Multipax: adult + child"
+    - "Multipax: adult + child + infant"
+    - "Multipax: multiple adults"
+  experiment_coverage:
+    - "Experiment enabled (feature flag ON, treatment group)"
+    - "Experiment disabled (feature flag OFF / control group)"
+    - "Experiment not configured (no experiment entry)"
+  ticket_option_types:
+    - "Original (NONE/base fare)"
+    - "Upsell (higher cabin/flex)"
+  cabin_classes:
+    - "Economy"
+    - "Business"
+    - "Premium Economy (if applicable)"
+  trip_types:
+    - "One-way (OW)"
+    - "Round-trip (RT)"
+  currency_scenarios:
+    - "IDR (domestic)"
+    - "USD/SGD (international)"
+    - "Currency mismatch between original and upsell"
+  inventory_types:
+    - "Standard inventory"
+    - "MI (Modified Inventory)"
+  connecting_types:
+    - "Direct flight"
+    - "1-transit connecting"
+    - "2-transit connecting"
+
 code_paths:
   repo_root: ~/IdeaProjects/fpr-fprtckt
   controllers_glob:
