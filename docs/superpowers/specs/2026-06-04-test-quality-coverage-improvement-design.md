@@ -2,7 +2,7 @@
 
 **Date:** 2026-06-04  
 **Status:** Draft  
-**Problem:** AI-generated service tests have coverage gaps — missing cross-repo context, incomplete multipax scenarios, no BP scenarios, no experiment tests.
+**Problem:** AI-generated service tests have coverage gaps — missing cross-repo context, incomplete multipax scenarios, no BP scenarios, no experiment tests. Additionally, the bot requires structured commands, making it cumbersome for developers.
 
 ---
 
@@ -253,3 +253,173 @@ For the same TOPO PR input (with Tool repo PR added), the generated spec should:
 - Automatic PR discovery from Jira/Lark story (user provides PRs manually)
 - Generating tests for repos other than fprtckt (test output is always fprtckt service-test)
 - Changes to the Karate test runner or CI pipeline
+
+---
+
+## 5. Natural Language Agent Layer
+
+**Problem:** Developers must remember structured commands (`genspec --prd <url> --design <url> --pr <url>`). This is friction — they want to just describe what they need in plain language.
+
+**Goal:** Transform the bot from a command-based tool into a conversational test agent. Developers type natural language; the agent understands intent, asks clarifying questions if needed, and executes the appropriate pipeline.
+
+### Examples of Natural Language Input
+
+```
+User: "帮我给TOPO这个feature生成测试，PRD在这里 https://lark.../wiki/xxx，
+      tech design在这里 https://lark.../wiki/yyy，PR是 #1610 和 tool repo 的 #4521"
+
+Agent: 🧠 理解了，我来为 TOPO 生成测试：
+       - PRD: https://lark.../wiki/xxx
+       - Tech Design: https://lark.../wiki/yyy  
+       - PRs: fpr-fprtckt#1610 + fpr-tool#4521
+       正在启动 pipeline...
+
+User: "上次生成的测试缺少BP场景，能补一下吗"
+
+Agent: 📝 收到反馈。我来在现有spec基础上补充 Baseline Pricing 场景。
+       [triggers refine with coverage feedback]
+
+User: "这个PR改了connecting pricing的experiment配置，帮我看看需要加什么测试"
+
+Agent: 🔍 我来分析 PR diff...检测到 experiment 配置变更。
+       需要提供 PR 链接，或者我直接用最近的 PR？
+```
+
+### Architecture
+
+```
+User message (natural language)
+       │
+       ▼
+┌─────────────────────────┐
+│  Intent Classifier (LLM) │ ← lightweight, fast
+│  Extracts:               │
+│  - intent: generate|refine|status|help|clarify
+│  - entities: urls, pr_numbers, repos, feedback
+│  - missing_info: what to ask
+└─────────────────────────┘
+       │
+       ├─ intent=generate + all info present → call genspec pipeline
+       ├─ intent=refine + feedback present → call refine pipeline  
+       ├─ intent=clarify / missing_info → ask follow-up question
+       └─ intent=unknown → friendly help message
+```
+
+### Implementation
+
+**Change to `parse_command()` in `lark_bot.py`:**
+
+Currently, unrecognized commands return `UNKNOWN`. Instead:
+
+```python
+# In parse_command():
+if head not in COMMAND_NAMES:
+    # Not a structured command → treat as natural language
+    return Command(name="natural", args=[cleaned], raw_text=raw)
+```
+
+**New dispatch handler for `"natural"` command:**
+
+```python
+if command.name == "natural":
+    # Use LLM to classify intent and extract entities
+    intent_result = _classify_natural_language(
+        text=command.raw_text,
+        thread_id=thread_id,
+        store=store,
+    )
+    
+    if intent_result["intent"] == "generate":
+        # Rewrite as genspec command and re-dispatch
+        ...
+    elif intent_result["intent"] == "refine":
+        # Rewrite as refine command
+        ...
+    elif intent_result["intent"] == "clarify":
+        # Ask follow-up question
+        return Reply(text=intent_result["question"])
+```
+
+**Intent classifier function:**
+
+```python
+def _classify_natural_language(text: str, thread_id: str, store: Any) -> dict:
+    """Use LLM to understand user intent and extract structured parameters.
+    
+    Returns:
+        {
+            "intent": "generate" | "refine" | "status" | "help" | "clarify",
+            "entities": {
+                "prd_url": "https://...",
+                "design_url": "https://...",
+                "pr_refs": [{"repo": "traveloka/fpr-fprtckt", "number": 1610}, ...],
+                "feedback": "add BP scenarios",
+                "engine": "gemini",
+            },
+            "missing_info": ["pr_url"],  # what to ask about
+            "question": "需要提供PR链接吗？",  # if intent=clarify
+            "confidence": 0.95,
+        }
+    """
+```
+
+**LLM prompt for intent classification:**
+
+```
+You are the intent classifier for a test generation bot. Given a developer's message,
+extract:
+
+1. intent: What does the user want?
+   - "generate": Create new test cases
+   - "refine": Improve/modify existing generated tests
+   - "status": Check progress of a running pipeline
+   - "help": Asking how to use the bot
+   - "clarify": You need more info before proceeding
+
+2. entities: Extract any URLs, PR numbers, repo references, feedback text.
+   - URLs containing "lark" or "larksuite" → prd_url or design_url
+   - GitHub PR URLs or "#1234" → pr_refs
+   - Repo names like "fpr-tool", "fpr-fprtckt" → repo prefix
+   - Phrases like "add X", "missing Y", "缺少Z" → feedback (implies refine)
+
+3. missing_info: What critical info is missing?
+   - For generate: need at least ONE of (prd_url, pr_ref, description)
+   - For refine: need feedback text
+
+4. question: If clarification needed, what to ask (in Chinese, casual tone)
+
+Previous context in this thread: {thread_context}
+User message: {text}
+
+Respond as JSON.
+```
+
+### Conversation Memory
+
+The agent should remember context within a Lark thread:
+- If user first sends PRD URL, then later says "加上这个PR #1610" → agent combines both
+- Use `thread_id` to maintain conversation state in `_active_runs`
+
+### Backward Compatibility
+
+- Structured commands (`genspec`, `refine`, `status`, `help`) still work exactly as before
+- Only messages that DON'T match a known command go through the NL layer
+- No breaking changes to existing usage
+
+### Files to Modify (for NL layer)
+
+| File | Change |
+|------|--------|
+| `tools/test_gen/lark_bot.py` | Add `"natural"` command type, `_classify_natural_language()`, thread context tracking |
+| `tools/test_gen/agents/llm_client.py` | Ensure lightweight fast LLM call available for classification |
+| `domain-context.yaml` | (optional) Add NL classification examples for few-shot |
+
+---
+
+## Implementation Priority
+
+1. **Domain test checklist** (quickest win, highest impact on coverage)
+2. **Natural language agent layer** (best UX improvement)
+3. **Multi-PR input** (enables cross-repo context)
+4. **Existing test pattern injection** (reduces duplication, fills gaps)
+5. **Generator prompt improvements** (works in concert with 1-4)
