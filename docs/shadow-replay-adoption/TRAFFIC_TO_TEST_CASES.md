@@ -13,7 +13,7 @@ The first reference implementation is `fpr-fprtckt`:
 
 ```text
 traffic source
-  -> TQS/AI-test proxy fetches logs/requests
+  -> fetch logs/requests
   -> extract JSON-RPC body
   -> extract endpoint path
   -> deduplicate payloads
@@ -23,9 +23,9 @@ traffic source
   -> open auto PR
 ```
 
-## Recommended Reusable Workflow
+## Current fprtckt Workflow
 
-The reusable `generate-shadow-replay-cases.yml` runs weekly and manually:
+`generate-shadow-replay-cases.yml` runs weekly and manually:
 
 ```yaml
 on:
@@ -39,7 +39,7 @@ It calls:
 ```bash
 python .github/scripts/generate-shadow-cases.py \
   --service fprtckt \
-  --mode proxy \
+  --mode datadog \
   --endpoint /calculate/connecting/agentfare \
   --cases-per-method 30 \
   --max-traces 500 \
@@ -63,41 +63,11 @@ and opens a PR to `master`.
 
 ## Supported Source Modes
 
-The generator has two modes. Business repos should use proxy mode by default.
-
-### TQS/AI-test Proxy Mode
-
-This is the recommended workflow mode.
-
-Inputs:
-
-- `--service`
-- `--endpoint`
-- `--cases-per-method`
-- `--proxy-base-url`
-- optional `TQS_PROXY_TOKEN` if the proxy requires authentication
-
-The script uses platform-owned endpoints:
-
-```text
-https://auto-generate-service-test.tqs.staging-traveloka.com/getFullMapping
-https://auto-generate-service-test.tqs.staging-traveloka.com/getDatadogRequest
-```
-
-Flow:
-
-```text
-target repo workflow
-  -> TQS/AI-test proxy
-  -> Datadog logs / staging RPC request records
-  -> representative request payloads
-```
-
-Datadog credentials are held by the platform/proxy, not by every business repo.
+The fprtckt generator has two modes.
 
 ### Datadog Direct Mode
 
-This is an advanced fallback for debugging or for repos that cannot use the proxy.
+This is the active weekly workflow mode.
 
 Inputs:
 
@@ -115,11 +85,30 @@ Query shape:
 service:<service> env:staging "Received JSON-RPC request" "<endpoint>"
 ```
 
-The generator calls Datadog Log Search API directly:
+The generator calls Datadog Log Search API:
 
 ```text
 POST https://api.<dd-site>/api/v2/logs/events/search
 ```
+
+It extracts:
+
+- JSON-RPC body from `attributes.attributes.body`
+- endpoint path from `url`, `http.url_details.path`, or `uri`
+- trace id from `dd.trace_id`, `trace_id`, or tags
+
+### TQS Proxy Mode
+
+This is older compatibility mode.
+
+The script uses TQS staging endpoints:
+
+```text
+https://auto-generate-service-test.tqs.staging-traveloka.com/getFullMapping
+https://auto-generate-service-test.tqs.staging-traveloka.com/getDatadogRequest
+```
+
+It first discovers endpoint/method mapping, then asks TQS for representative Datadog requests.
 
 ## Sampling Strategy
 

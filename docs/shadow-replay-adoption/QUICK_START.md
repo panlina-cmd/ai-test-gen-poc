@@ -7,7 +7,7 @@ The first milestone is not to hand-write replay files. The first milestone is:
 ```text
 bump BEI library
 -> staging starts logging RPC request bodies
--> scheduled workflow asks TQS/AI-test proxy for traffic samples
+-> scheduled workflow converts Datadog logs into test cases
 -> auto PR updates shadowReplay/test-cases.json and requests/
 ```
 
@@ -80,24 +80,37 @@ https://raw.githubusercontent.com/panlina-cmd/ai-test-gen-poc/main/docs/shadow-r
 
 For production hardening, pin `GENERATOR_URL` to a commit SHA instead of `main`.
 
-Default GitHub secrets:
+Required GitHub secrets:
 
 ```text
-none
+DD_API_KEY
+DD_APP_KEY
 ```
 
-The workflow uses the TQS/AI-test proxy by default, so business repos do not need Datadog credentials.
-If the proxy later requires authentication, configure only:
+### Create Datadog Credentials
 
-```text
-TQS_PROXY_TOKEN
+The generator calls the Datadog Logs Search API directly. It needs an organization API key and an application key owned by an identity that can read the target service's logs.
+
+1. Create or choose a dedicated Datadog service account for this workflow. Do not use a departing engineer's personal application key.
+2. In Datadog, go to `Organization Settings -> API Keys`, select `New Key`, name it `<service>-shadow-replay`, and store the value as the repository secret `DD_API_KEY`.
+3. Go to `Organization Settings -> Service Accounts`, open the service account, then create an `Application Key` named `<service>-shadow-replay`. Grant it the least privilege that permits Logs Search API reads for the service and staging log indexes. Store the value as `DD_APP_KEY`.
+4. In GitHub, go to `Settings -> Secrets and variables -> Actions`, and add both repository secrets. Do not put either value in workflow YAML, a local `.env` file committed to git, or pull-request logs.
+
+Datadog may show an application-key secret only at creation time. Copy it into the GitHub secret immediately; create a replacement key if it was not retained. The API key and application key are both required by the Logs Search API.
+
+Before enabling the schedule, validate the credentials locally or from a secure runner with a narrow query:
+
+```bash
+python .github/scripts/generate-shadow-cases.py \
+  --service <service> \
+  --endpoint <endpoint-path> \
+  --lookback 1d \
+  --max-traces 1 \
+  --cases-per-method 1 \
+  --output /tmp/shadow-replay-validation
 ```
 
-`DD_API_KEY` and `DD_APP_KEY` are only needed when running the advanced fallback mode:
-
-```text
-source_mode=datadog
-```
+Set `DD_API_KEY` and `DD_APP_KEY` in that command environment rather than placing their values on the command line. A `401` or `403` means the key is invalid or its owner lacks access to the required log data/index.
 
 The workflow can run manually or weekly. It writes:
 
@@ -144,8 +157,8 @@ service-test/src/test/java/<service>/shadowReplay/requests/
 If no PR is created, check:
 
 - staging has traffic for the endpoint
-- TQS/AI-test proxy can read the staging RPC request logs
-- `TQS_PROXY_TOKEN` is configured if the proxy requires auth
+- Datadog query returns logs
+- `DD_API_KEY` and `DD_APP_KEY` are configured
 - the endpoint filter matches the logged path
 
 ## 4. Enable Shadow Replay Execution
