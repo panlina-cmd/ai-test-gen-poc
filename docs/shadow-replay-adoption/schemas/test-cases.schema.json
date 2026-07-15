@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://traveloka.com/schemas/shadow-replay/test-cases.schema.json",
+  "title": "Shadow Replay Test Cases",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["endpoint", "testCase", "apiPath", "requestPath"],
+    "properties": {
+      "endpoint": {
+        "type": "string",
+        "minLength": 1
+      },
+      "testCase": {
+        "type": "string",
+        "minLength": 1
+      },
+      "apiPath": {
+        "type": "string",
+        "pattern": "^/"
+      },
+      "method": {
+        "type": "string",
+        "enum": ["GET", "POST", "PUT", "PATCH", "DELETE"],
+        "default": "POST"
+      },
+      "headers": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "string"
+        }
+      },
+      "requestPath": {
+        "type": "string",
+        "pattern": "^classpath:.+"
+      },
+      "scenario": {
+        "type": "string"
+      }
+    }
+  }
+}

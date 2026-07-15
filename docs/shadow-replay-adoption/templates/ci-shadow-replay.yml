@@ -1,0 +1,101 @@
+name: Shadow Replay
+
+on:
+  issue_comment:
+    types: [created]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: PR number to replay
+        required: true
+
+permissions:
+  contents: read
+  pull-requests: read
+  checks: write
+  actions: read
+  issues: write
+
+jobs:
+  shadow-replay:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.issue.pull_request != null &&
+       startsWith(github.event.comment.body, 'shadow-replay/retry'))
+    runs-on: ubuntu-latest
+    steps:
+      - name: Resolve PR
+        id: pr
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            PR_NUM="${{ github.event.inputs.pr_number }}"
+          else
+            PR_NUM="${{ github.event.issue.number }}"
+          fi
+          HEAD_SHA=$(gh pr view "$PR_NUM" --repo "${{ github.repository }}" --json headRefOid --jq '.headRefOid')
+          echo "number=$PR_NUM" >> "$GITHUB_OUTPUT"
+          echo "head_sha=$HEAD_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout PR
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.pr.outputs.head_sha }}
+
+      - name: Run shadow replay
+        env:
+          SHADOW_REPLAY_ENABLED: "true"
+          SHADOW_FAIL_ON_DIFF: "false"
+          SHADOW_REPLAY_THREADS: "10"
+          SHADOW_BASELINE_URL: <baseline-url>
+          SHADOW_CANDIDATE_URL: <candidate-url>
+        run: |
+          cd service-test
+          ./gradlew test --tests ShadowReplayTest
+
+      - name: Analyze shadow replay diffs
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python .github/scripts/analyze-shadow-diffs.py \
+            --run-id "${{ github.run_id }}" \
+            --repo "${{ github.repository }}" \
+            --pr "${{ steps.pr.outputs.number }}" \
+            --head-sha "${{ steps.pr.outputs.head_sha }}"
+
+  shadow-replay-approve:
+    if: >-
+      github.event_name == 'issue_comment' &&
+      github.event.issue.pull_request != null &&
+      startsWith(github.event.comment.body, 'shadow-replay/approve')
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+      checks: write
+    steps:
+      - name: Approve Shadow Replay check run
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          PR_NUM="${{ github.event.issue.number }}"
+          HEAD_SHA=$(gh pr view "$PR_NUM" --repo "${{ github.repository }}" --json headRefOid --jq '.headRefOid')
+          CHECK_NAME="Shadow Replay Regression"
+          CHECK_ID=$(gh api "repos/${{ github.repository }}/commits/$HEAD_SHA/check-runs" --jq ".check_runs[] | select(.name == \"$CHECK_NAME\") | .id" | head -1)
+
+          if [ -n "$CHECK_ID" ]; then
+            gh api --method PATCH "repos/${{ github.repository }}/check-runs/$CHECK_ID" \
+              -f status=completed \
+              -f conclusion=success \
+              -f "output[title]=Diffs approved by human review" \
+              -f "output[summary]=Shadow replay diffs have been reviewed and approved."
+          else
+            gh api --method POST "repos/${{ github.repository }}/check-runs" \
+              -f name="$CHECK_NAME" \
+              -f head_sha="$HEAD_SHA" \
+              -f status=completed \
+              -f conclusion=success \
+              -f "output[title]=Diffs approved by human review" \
+              -f "output[summary]=Shadow replay diffs have been reviewed and approved."
+          fi

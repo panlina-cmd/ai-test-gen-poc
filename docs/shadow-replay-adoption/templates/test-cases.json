@@ -1,0 +1,12 @@
+[
+  {
+    "endpoint": "example",
+    "testCase": "happyPath",
+    "apiPath": "/calculate/example",
+    "method": "POST",
+    "headers": {
+      "Accept": "application/json"
+    },
+    "requestPath": "classpath:<service>/shadowReplay/requests/example/happyPath-request.json"
+  }
+]
