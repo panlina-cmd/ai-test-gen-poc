@@ -7,7 +7,7 @@ The first milestone is not to hand-write replay files. The first milestone is:
 ```text
 bump BEI library
 -> staging starts logging RPC request bodies
--> scheduled workflow converts Datadog logs into test cases
+-> scheduled workflow asks TQS/AI-test proxy for traffic samples
 -> auto PR updates shadowReplay/test-cases.json and requests/
 ```
 
@@ -80,11 +80,23 @@ https://raw.githubusercontent.com/panlina-cmd/ai-test-gen-poc/main/docs/shadow-r
 
 For production hardening, pin `GENERATOR_URL` to a commit SHA instead of `main`.
 
-Required GitHub secrets:
+Default GitHub secrets:
 
 ```text
-DD_API_KEY
-DD_APP_KEY
+none
+```
+
+The workflow uses the TQS/AI-test proxy by default, so business repos do not need Datadog credentials.
+If the proxy later requires authentication, configure only:
+
+```text
+TQS_PROXY_TOKEN
+```
+
+`DD_API_KEY` and `DD_APP_KEY` are only needed when running the advanced fallback mode:
+
+```text
+source_mode=datadog
 ```
 
 The workflow can run manually or weekly. It writes:
@@ -132,8 +144,8 @@ service-test/src/test/java/<service>/shadowReplay/requests/
 If no PR is created, check:
 
 - staging has traffic for the endpoint
-- Datadog query returns logs
-- `DD_API_KEY` and `DD_APP_KEY` are configured
+- TQS/AI-test proxy can read the staging RPC request logs
+- `TQS_PROXY_TOKEN` is configured if the proxy requires auth
 - the endpoint filter matches the logged path
 
 ## 4. Enable Shadow Replay Execution
