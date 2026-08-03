@@ -2,12 +2,9 @@
 """Template: generate shadow replay cases from Datadog JSON-RPC logs.
 
 This is a service-agnostic extraction of the fpr-fprtckt generator pattern.
-Services should customize:
-
-- Datadog query terms
-- scenario_key_for_entry()
-- sanitize_request_body()
-- endpoint filters
+Services should customize `sanitize_request_body()` and, only when needed,
+`scenario_key_for_entry()`. Endpoint eligibility is controlled by the local
+`endpoint-mapping.json` file; never use a log-query allowlist as a substitute.
 """
 
 from __future__ import annotations
@@ -30,9 +27,13 @@ DATADOG_LOG_SEARCH_PATH = "/api/v2/logs/events/search"
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--service", required=True)
+    parser.add_argument("--service", required=True, help="Datadog service name")
+    parser.add_argument(
+        "--resource-package",
+        default=None,
+        help="Classpath resource package; defaults to --service",
+    )
     parser.add_argument("--output", default="service-test/src/test/java")
-    parser.add_argument("--endpoint", default=None)
     parser.add_argument("--lookback", default="14d")
     parser.add_argument("--max-traces", type=int, default=500)
     parser.add_argument("--cases-per-method", type=int, default=30)
@@ -138,11 +139,26 @@ def endpoint_name_from_path(api_path: str) -> str:
     return parts[-1] if parts else "root"
 
 
-def fetch_requests(args: argparse.Namespace, api_key: str, app_key: str) -> list[dict[str, Any]]:
-    query_parts = [f"service:{args.service}", "env:staging", '"Received JSON-RPC request"']
-    if args.endpoint:
-        query_parts.append(f'"{args.endpoint.strip()}"')
-    query = " ".join(query_parts)
+def load_endpoint_mapping(output_base: str, resource_package: str) -> dict[str, str]:
+    mapping_file = Path(output_base) / resource_package / "shadowReplay" / "endpoint-mapping.json"
+    if not mapping_file.exists():
+        raise ValueError(f"Replay endpoint mapping not found: {mapping_file}")
+
+    mapping = json.loads(mapping_file.read_text(encoding="utf-8"))
+    if not isinstance(mapping, dict) or not all(
+        isinstance(name, str) and isinstance(path, str) for name, path in mapping.items()
+    ):
+        raise ValueError(f"Replay endpoint mapping must be a JSON object: {mapping_file}")
+    return {
+        name: path.rstrip("/") or "/"
+        for name, path in mapping.items()
+    }
+
+
+def fetch_requests(
+    args: argparse.Namespace, api_key: str, app_key: str, mapped_paths: set[str],
+) -> list[dict[str, Any]]:
+    query = " ".join([f"service:{args.service}", "env:staging", '"Received JSON-RPC request"'])
     print(f"Searching Datadog logs: {query}")
 
     all_logs: list[dict[str, Any]] = []
@@ -164,13 +180,16 @@ def fetch_requests(args: argparse.Namespace, api_key: str, app_key: str) -> list
 
     grouped: dict[tuple[str, str, str | None], list[dict[str, Any]]] = defaultdict(list)
     seen_payloads: dict[tuple[str, str, str | None], set[str]] = defaultdict(set)
+    unmapped_paths: set[str] = set()
 
     for log in all_logs:
         body = extract_rpc_body(log)
         api_path = extract_url(log)
         if not body or not api_path:
             continue
-        if args.endpoint and not api_path.rstrip("/").endswith(args.endpoint.rstrip("/")):
+        api_path = api_path.rstrip("/") or "/"
+        if api_path not in mapped_paths:
+            unmapped_paths.add(api_path)
             continue
 
         entry = {
@@ -192,13 +211,22 @@ def fetch_requests(args: argparse.Namespace, api_key: str, app_key: str) -> list
             entry["scenario"] = scenario
         grouped[key].append(entry)
 
+    if unmapped_paths:
+        paths = ", ".join(sorted(unmapped_paths))
+        raise ValueError(
+            "No replay endpoint mapping for Datadog traffic: "
+            f"{paths}. Add the endpoint to endpoint-mapping.json."
+        )
+
     results = [entry for entries in grouped.values() for entry in entries]
     print(f"Recorded request samples: {len(results)}")
     return results
 
 
-def write_output(output_base: str, service: str, entries: list[dict[str, Any]]) -> None:
-    base_dir = Path(output_base) / service / "shadowReplay"
+def write_output(
+    output_base: str, resource_package: str, entries: list[dict[str, Any]], endpoint_mapping: dict[str, str],
+) -> None:
+    base_dir = Path(output_base) / resource_package / "shadowReplay"
     requests_dir = base_dir / "requests"
     requests_dir.mkdir(parents=True, exist_ok=True)
 
@@ -209,7 +237,9 @@ def write_output(output_base: str, service: str, entries: list[dict[str, Any]]) 
     existing_keys = {(case["apiPath"], case["testCase"]) for case in existing_cases}
 
     for entry in sorted(entries, key=lambda item: (item["apiPath"], item["method"], item.get("sampleIndex", 0))):
-        endpoint_name = endpoint_name_from_path(entry["apiPath"])
+        endpoint_name = next(
+            name for name, api_path in endpoint_mapping.items() if api_path == entry["apiPath"]
+        )
         suffix = stable_suffix(entry)
         case_name = f"{entry['method']}_{entry.get('sampleIndex', 1)}_{suffix}"
         request_filename = f"{case_name}-request.json"
@@ -227,7 +257,7 @@ def write_output(output_base: str, service: str, entries: list[dict[str, Any]]) 
             "endpoint": endpoint_name,
             "testCase": case_name,
             "apiPath": entry["apiPath"],
-            "requestPath": f"classpath:{service}/shadowReplay/requests/{endpoint_name}/{request_filename}",
+            "requestPath": f"classpath:{resource_package}/shadowReplay/requests/{endpoint_name}/{request_filename}",
         }
         if entry.get("scenario"):
             case_entry["scenario"] = entry["scenario"]
@@ -241,12 +271,15 @@ def write_output(output_base: str, service: str, entries: list[dict[str, Any]]) 
 
 def main() -> int:
     args = parse_args()
+    resource_package = args.resource_package or args.service
     api_key = args.dd_api_key or os.environ.get("DD_API_KEY")
     app_key = args.dd_app_key or os.environ.get("DD_APP_KEY")
     if not api_key or not app_key:
         print("DD_API_KEY and DD_APP_KEY are required", file=sys.stderr)
         return 1
-    write_output(args.output, args.service, fetch_requests(args, api_key, app_key))
+    endpoint_mapping = load_endpoint_mapping(args.output, resource_package)
+    entries = fetch_requests(args, api_key, app_key, set(endpoint_mapping.values()))
+    write_output(args.output, resource_package, entries, endpoint_mapping)
     return 0
 
 

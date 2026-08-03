@@ -1,130 +1,89 @@
-# Shadow Replay Adoption Guide
+# Shadow Replay Execution and PR Gating
 
-Shadow replay compares a stable baseline service response against a candidate service response for the same request payloads. Those payloads can be generated from Datadog traffic by the traffic-to-test-case workflow. This is intended for integration-level regression detection, not unit-test generation.
+This document defines the replay half of the platform. For end-to-end setup,
+start with [`STEP_BY_STEP_GUIDE.md`](STEP_BY_STEP_GUIDE.md).
 
-## Goals
+## Runtime Contract
 
-- Detect behavior changes in PRs using realistic traffic seeds.
-- Keep replay output machine-readable for AI analysis.
-- Make human approval explicit when diffs are expected.
-- Avoid polluting ordinary service-test and deployment workflows.
-
-## Non-Goals
-
-- Do not replace existing service tests.
-- Do not auto-fix assertions.
-- Do not run in every `./gradlew test` invocation by default.
-- Do not require all services to share the same response shape.
-
-## Runtime Model
+For every fixture, replay sends the same request to both versions:
 
 ```text
-test-cases.json
-  -> shadow-replay.feature
-  -> call baseline URL
-  -> call candidate URL
-  -> filter dynamic response fields
-  -> compare filtered responses
-  -> print [SHADOW DIFF DETAIL] logs
-  -> analyze-shadow-diffs.py
-  -> PR comment + check-run
+fixture -> baseline response -> filter volatile fields
+        -> candidate response -> filter volatile fields
+        -> compare -> structured CI log -> PR report/check
 ```
 
-## Repository Layout
-
-Recommended target repo layout:
+The runner needs:
 
 ```text
-service-test/src/test/java/
-|-- ServiceTest.java
-|-- ShadowReplayTest.java
-`-- <service>/shadowReplay/
-    |-- shadow-replay.feature
-    |-- shadow-http.feature
-    |-- filter-response.js
-    |-- test-cases.json
-    `-- requests/
+SHADOW_REPLAY_ENABLED=true
+SHADOW_BASELINE_URL=<master baseline URL>
+SHADOW_CANDIDATE_URL=<PR candidate URL>
+SHADOW_REPLAY_THREADS=<bounded parallelism>
 ```
 
-`ShadowReplayTest.java` should be a separate runner so the dedicated CI job can execute only shadow replay. It must be guarded by `SHADOW_REPLAY_ENABLED=true`.
+Keep the runner separate from ordinary service-test execution. A separate test
+class is still discovered by broad Gradle commands, so it must have the
+explicit `SHADOW_REPLAY_ENABLED` guard.
 
-## Test Case Format
+## Response Comparison
 
-Each case describes one replay request:
+Compare status and filtered business response. Remove only volatile fields:
 
-```json
-{
-  "endpoint": "connecting",
-  "testCase": "agentFareHappyPath",
-  "apiPath": "/calculate/connecting/agentfare",
-  "method": "POST",
-  "headers": {
-    "Accept": "application/json"
-  },
-  "requestPath": "classpath:<service>/shadowReplay/requests/connecting/agentFareHappyPath-request.json"
-}
+- timestamps;
+- request/trace IDs;
+- generated debug blobs;
+- intentionally non-deterministic metadata.
+
+Do not filter prices, availability, rule decisions, business errors, or any
+field that a caller can observe.
+
+The runner should emit structured records including:
+
+```text
+[SHADOW CONFIG]
+[SHADOW SCAN]
+[SHADOW SKIP]
+[SHADOW DIFF DETAIL]
+[SHADOW TIMING]
 ```
 
-Fields:
+## Status Policy
 
-- `endpoint`: logical endpoint group, used in logs and reports
-- `testCase`: stable case name
-- `apiPath`: path appended to baseline/candidate base URLs
-- `method`: HTTP method, currently expected to be `POST` unless templates are extended
-- `headers`: optional request headers
-- `requestPath`: classpath payload location
+| Baseline | Candidate | Policy |
+| --- | --- | --- |
+| 2xx | equivalent filtered response | pass |
+| 2xx | changed status or business response | regression, block when gated |
+| 404 | 2xx | expected new API, report only |
+| infrastructure failure | any | skip and surface infrastructure issue |
+| intentional behavioral change | changed response | human approval required |
 
-## Response Filtering
+Baseline/candidate infrastructure errors must not be reported as product
+regressions. Fix the environment first.
 
-Use `filter-response.js` to remove volatile fields before comparison.
+## PR Integration
 
-Common ignored fields:
+Use a dedicated job, normally after the service-test gate:
 
-- `timestamp`
-- `traceId`
-- `requestId`
-- `debugInfo`
-- `obscuredDebugInfo`
-- encrypted debug fields
-- generated IDs that are intentionally different
+1. resolve the current PR head SHA;
+2. build/start master baseline and candidate with equivalent dependencies;
+3. run the replay runner;
+4. preserve logs;
+5. analyze diffs and publish a PR report;
+6. create or update `Shadow Replay Regression` for that SHA.
 
-Keep the ignore list conservative. Ignoring business fields defeats the purpose of replay.
+The runner may begin report-only. The check becomes a required merge condition
+only after the service has stable downstream setup and a conservative filter.
 
-## CI Contract
+## Human Approval
 
-A shadow replay CI integration should:
-
-1. Build/deploy baseline and candidate or locate existing environments.
-2. Run `ShadowReplayTest` with:
-   - `SHADOW_REPLAY_ENABLED=true`
-   - `SHADOW_BASELINE_URL`
-   - `SHADOW_CANDIDATE_URL`
-   - optional `SHADOW_REPLAY_THREADS`
-3. Preserve replay logs.
-4. Run AI analysis over `[SHADOW DIFF DETAIL]` records.
-5. Publish the result to the PR.
-6. Create/update a `Shadow Replay Regression` check-run.
-
-The replay analyzer is intentionally separate from the Karate runner. The runner emits structured logs; the analyzer consumes those logs and writes PR-facing output. Keep this boundary stable so services can share the same analyzer while owning their own test seeds and ignore paths.
-
-Expected log records:
-
-- `[SHADOW CONFIG]`
-- `[SHADOW SCAN]`
-- `[SHADOW SKIP]`
-- `[SHADOW DIFF START]`
-- `[SHADOW DIFF DETAIL]`
-- `[SHADOW DIFF END]`
-
-## Approval Contract
-
-Expected diffs should be approved explicitly, for example by a PR comment:
+Authorized reviewers approve expected diffs with:
 
 ```text
 shadow-replay/approve
 ```
 
-The approval job needs these minimum `GITHUB_TOKEN` permissions:
+The approval job requires:
 
 ```yaml
 permissions:
@@ -132,51 +91,14 @@ permissions:
   checks: write
 ```
 
-`pull-requests: read` is required if the job calls `gh pr view` to resolve the PR head SHA. `checks: write` is required to create or update the check-run.
+It must resolve the current PR head SHA and update the check run for that SHA.
+Restrict the command to repository `OWNER`, `MEMBER`, or `COLLABORATOR`.
 
-## Isolation From Ordinary Service Tests
+## Rollout Order
 
-This is the most important adoption rule.
-
-Ordinary service tests should exclude `@shadowReplay`:
-
-```java
-tagsFilter.add("~@shadowReplay");
-```
-
-That exclusion is not enough if `ShadowReplayTest.java` is a separate JUnit class. Any workflow that runs `./gradlew test` can still execute `ShadowReplayTest`.
-
-Therefore, the runner must contain an explicit opt-in guard:
-
-```java
-if (!"true".equalsIgnoreCase(System.getenv("SHADOW_REPLAY_ENABLED"))) {
-  return;
-}
-```
-
-Do not trigger shadow replay from broad conditions such as `SERVICE.startsWith("<service>")`. Deployment workflows often set service names like `<service>-flight`, which can accidentally run shadow replay and pollute service-test reports.
-
-## Rollout Plan
-
-1. Add the runner and templates.
-2. Add 5-10 smoke cases.
-3. Run locally against staging/candidate URLs.
-4. Add CI replay in non-blocking mode.
-5. Review false positives and update ignore paths.
-6. Enable check-run gating.
-7. Add human approval flow.
-8. Expand seed coverage.
-
-## Adoption Checklist
-
-- [ ] `ShadowReplayTest` requires `SHADOW_REPLAY_ENABLED=true`
-- [ ] ordinary `ServiceTest` excludes `~@shadowReplay`
-- [ ] `test-cases.json` validates against schema
-- [ ] every `requestPath` exists
-- [ ] baseline URL is reachable from the runner
-- [ ] candidate URL is reachable from the runner
-- [ ] volatile fields are ignored
-- [ ] protobuf-capable endpoints force `Accept: application/json`
-- [ ] CI logs contain `[SHADOW DIFF DETAIL]`
-- [ ] check-run name is stable
-- [ ] approval job has `pull-requests: read` and `checks: write`
+1. Validate a fixed small fixture set locally or in CI.
+2. Enable report-only replay on selected PRs.
+3. Eliminate infrastructure skips and false diffs.
+4. Publish a non-blocking check run.
+5. Make the check required and enable the human approval command.
+6. Expand replay-safe endpoints incrementally.

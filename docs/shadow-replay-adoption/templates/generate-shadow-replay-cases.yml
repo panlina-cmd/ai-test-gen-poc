@@ -5,9 +5,6 @@ on:
     - cron: "0 2 * * 0"
   workflow_dispatch:
     inputs:
-      endpoint:
-        description: Endpoint path to sample. Leave empty to use DEFAULT_ENDPOINT.
-        required: false
       lookback:
         description: Datadog lookback window.
         required: false
@@ -19,12 +16,11 @@ on:
 
 env:
   # Required service-specific values.
-  SERVICE_NAME: <service>
-  DEFAULT_ENDPOINT: <endpoint-path>
+  SERVICE_NAME: <datadog-service-name>
+  RESOURCE_PACKAGE: <service-test-resource-package>
   BASE_BRANCH: master
 
-  # Platform defaults. Keep GENERATOR_URL pinned to a commit in production.
-  GENERATOR_URL: https://raw.githubusercontent.com/panlina-cmd/ai-test-gen-poc/main/docs/shadow-replay-adoption/templates/generate-shadow-cases.py
+  # The generator is copied into this repository and reviewed with the workflow.
   OUTPUT_BASE: service-test/src/test/java
   AUTO_PR_BRANCH: auto/shadow-replay-cases
   MAX_TRACES: "500"
@@ -49,29 +45,19 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Prepare generator
-        run: |
-          mkdir -p .github/scripts
-          if [ ! -f .github/scripts/generate-shadow-cases.py ]; then
-            curl -sS -L "$GENERATOR_URL" -o .github/scripts/generate-shadow-cases.py
-          fi
-          chmod +x .github/scripts/generate-shadow-cases.py
-
       - name: Generate test cases from Datadog traffic
         env:
           DD_API_KEY: ${{ secrets.DD_API_KEY }}
           DD_APP_KEY: ${{ secrets.DD_APP_KEY }}
         run: |
-          ENDPOINT="${{ github.event.inputs.endpoint || '' }}"
           LOOKBACK="${{ github.event.inputs.lookback || '' }}"
           CASES_PER_METHOD="${{ github.event.inputs.cases_per_method || '' }}"
-          ENDPOINT="${ENDPOINT:-$DEFAULT_ENDPOINT}"
           LOOKBACK="${LOOKBACK:-14d}"
           CASES_PER_METHOD="${CASES_PER_METHOD:-30}"
 
           python .github/scripts/generate-shadow-cases.py \
             --service "$SERVICE_NAME" \
-            --endpoint "$ENDPOINT" \
+            --resource-package "$RESOURCE_PACKAGE" \
             --cases-per-method "$CASES_PER_METHOD" \
             --max-traces "$MAX_TRACES" \
             --lookback "$LOOKBACK" \
@@ -80,7 +66,7 @@ jobs:
       - name: Check for changes
         id: changes
         run: |
-          SHADOW_REPLAY_DIR="$OUTPUT_BASE/$SERVICE_NAME/shadowReplay"
+          SHADOW_REPLAY_DIR="$OUTPUT_BASE/$RESOURCE_PACKAGE/shadowReplay"
           if git diff --quiet "$SHADOW_REPLAY_DIR"; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else
@@ -114,12 +100,5 @@ jobs:
             ---
             <sub>[Workflow Run](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }})</sub>
           add-paths: |
-            ${{ env.OUTPUT_BASE }}/${{ env.SERVICE_NAME }}/shadowReplay/test-cases.json
-            ${{ env.OUTPUT_BASE }}/${{ env.SERVICE_NAME }}/shadowReplay/requests/
-
-      - name: Enable auto-merge
-        if: steps.cpr.outputs.pull-request-number
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh pr merge "${{ steps.cpr.outputs.pull-request-number }}" --auto --squash --repo "${{ github.repository }}" || true
+            ${{ env.OUTPUT_BASE }}/${{ env.RESOURCE_PACKAGE }}/shadowReplay/test-cases.json
+            ${{ env.OUTPUT_BASE }}/${{ env.RESOURCE_PACKAGE }}/shadowReplay/requests/

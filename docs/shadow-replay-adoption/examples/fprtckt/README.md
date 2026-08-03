@@ -24,3 +24,6 @@ service-test/src/test/java/fprtckt/shadowReplay/
 - Approval jobs that call `gh pr view` need `pull-requests: read`.
 - A separate `ShadowReplayTest.java` class can be discovered by broad `./gradlew test` even when `ServiceTest.java` excludes `~@shadowReplay`.
 - Missing `requestPath` files show up as `read(requestPath)` failures in `shadow-replay.feature`.
+- Search all `Received JSON-RPC request` traffic, then use `endpoint-mapping.json` as the explicit replay allowlist. A URL-only Datadog query misses new endpoints when the URL is not part of the log message.
+- Never replay configuration writes against shared staging by default. Generation must stop and report an unmapped path until replay safety is reviewed.
+- A baseline `404` with candidate `2xx` is an expected new API and should be reported without blocking the merge; a baseline `2xx` with candidate `404` is a regression.

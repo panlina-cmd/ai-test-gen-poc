@@ -4,9 +4,10 @@ This kit helps a backend service adopt traffic-based AI tests without copying `f
 
 Start here:
 
-1. Read `QUICK_START.md` for the shortest path.
-2. Read `TRAFFIC_TO_TEST_CASES.md` to generate replay seeds from logs.
-3. Read `SHADOW_REPLAY_ADOPTION.md` before wiring replay CI.
+1. Read `STEP_BY_STEP_GUIDE.md` and follow it in order. This is the current
+   source of truth for service adoption.
+2. Use `TRAFFIC_TO_TEST_CASES.md` for generator details.
+3. Use `SHADOW_REPLAY_ADOPTION.md` for replay-runner and CI concepts.
 4. Copy files from `templates/` into the target repo.
 5. Use `TROUBLESHOOTING.md` when replay pollutes ordinary service tests or approval fails.
 
@@ -15,6 +16,7 @@ Start here:
 ```text
 .
 |-- README.md
+|-- STEP_BY_STEP_GUIDE.md
 |-- QUICK_START.md
 |-- TRAFFIC_TO_TEST_CASES.md
 |-- SHADOW_REPLAY_ADOPTION.md
@@ -29,6 +31,7 @@ Start here:
 |   |-- generate-shadow-cases.py
 |   |-- generate-shadow-replay-cases.yml
 |   |-- shadow-http.feature
+|   |-- endpoint-mapping.json
 |   |-- shadow-replay.feature
 |   `-- test-cases.json
 `-- examples/

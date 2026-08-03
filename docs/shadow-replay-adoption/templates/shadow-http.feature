@@ -6,5 +6,7 @@ Feature: Shadow Replay HTTP Client
     * headers headers
     * request payload
     * method method
-    * def failed = responseStatus < 200 || responseStatus >= 500
+    # HTTP responses, including 4xx/5xx, are comparison inputs. `callSafe` in
+    # shadow-replay.feature marks only transport/feature failures as unavailable.
+    * def failed = false
     * def responseBody = response
