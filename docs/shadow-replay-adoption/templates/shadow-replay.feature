@@ -43,9 +43,15 @@ Feature: Shadow Replay - Behavioral Regression Detection
     * if (candidateResult.failed) print('[SHADOW SKIP] Candidate unreachable for ' + endpoint + '/' + testCase + ' | error=' + (candidateResult.error || 'status=' + candidateResult.responseStatus))
     * if (candidateResult.failed) karate.abort()
 
+    * def expectedNewApi = baselineResult.responseStatus == 404 && candidateResult.responseStatus >= 200 && candidateResult.responseStatus < 300
+    * if (expectedNewApi) print('[SHADOW EXPECTED NEW API] ' + endpoint + '/' + testCase + ' | baselineStatus=404 | candidateStatus=' + candidateResult.responseStatus)
+    * if (expectedNewApi) karate.abort()
+
     * def baselineFiltered = filterResponse(baselineResult.responseBody, ignorePaths)
     * def candidateFiltered = filterResponse(candidateResult.responseBody, ignorePaths)
     * def matchResult = karate.match(candidateFiltered, baselineFiltered)
+    * def statusMatches = baselineResult.responseStatus == candidateResult.responseStatus
+    * def hasDiff = !statusMatches || !matchResult.pass
 
     * def buildDiffDetail =
     """
@@ -63,10 +69,11 @@ Feature: Shadow Replay - Behavioral Regression Detection
     }
     """
 
-    * if (!matchResult.pass) print('[SHADOW DIFF START] ' + endpoint + '/' + testCase)
-    * if (!matchResult.pass) print('[SHADOW DIFF DETAIL] ' + buildDiffDetail(endpoint, testCase, apiPath, matchResult.message, baselineResult.responseStatus, candidateResult.responseStatus, baselineFiltered, candidateFiltered))
-    * if (!matchResult.pass) print('[SHADOW DIFF END] ' + endpoint + '/' + testCase)
-    * if (!matchResult.pass && failOnDiff) karate.fail('[SHADOW DIFF] ' + endpoint + '/' + testCase + ': responses differ')
+    * def diffMessage = statusMatches ? matchResult.message : 'HTTP status changed from ' + baselineResult.responseStatus + ' to ' + candidateResult.responseStatus + '; ' + matchResult.message
+    * if (hasDiff) print('[SHADOW DIFF START] ' + endpoint + '/' + testCase)
+    * if (hasDiff) print('[SHADOW DIFF DETAIL] ' + buildDiffDetail(endpoint, testCase, apiPath, diffMessage, baselineResult.responseStatus, candidateResult.responseStatus, baselineFiltered, candidateFiltered))
+    * if (hasDiff) print('[SHADOW DIFF END] ' + endpoint + '/' + testCase)
+    * if (hasDiff && failOnDiff) karate.fail('[SHADOW DIFF] ' + endpoint + '/' + testCase + ': responses differ')
 
     Examples:
       | karate.setup().tests |

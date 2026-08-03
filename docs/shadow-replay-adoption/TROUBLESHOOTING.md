@@ -1,5 +1,45 @@
 # Shadow Replay Troubleshooting
 
+For the current end-to-end setup order, use
+[`STEP_BY_STEP_GUIDE.md`](STEP_BY_STEP_GUIDE.md). This page covers failures
+after the basic integration is in place.
+
+## Generation fails with an unmapped endpoint
+
+Symptom:
+
+```text
+No replay endpoint mapping for Datadog traffic: /v1/new-endpoint
+```
+
+Root cause:
+
+The generator intentionally discovered traffic not present in
+`endpoint-mapping.json`.
+
+Fix:
+
+1. Review whether the endpoint is read-only/calculation and safe to replay.
+2. Add a stable directory name and exact path to `endpoint-mapping.json`.
+3. Rerun generation.
+
+Do not add a Datadog query filter just to hide the endpoint. For a mutating
+endpoint, leave it unmapped until it has an isolated environment and cleanup
+strategy.
+
+## Generation succeeds but finds zero logs
+
+Check the staging deployment first:
+
+```text
+service:<service> env:staging "Received JSON-RPC request"
+```
+
+If it is empty, confirm the BEI logging version is deployed, the Datadog
+service name is correct, and the endpoint has received staging traffic. If the
+query works in Datadog but not in CI, verify `DD_API_KEY` and `DD_APP_KEY` have
+Logs Search access to the relevant index.
+
 ## Shadow replay runs during deployment service tests
 
 Symptom:

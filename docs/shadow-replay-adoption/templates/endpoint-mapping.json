@@ -1,0 +1,4 @@
+{
+  "quote": "/v1/quote",
+  "search": "/v1/search"
+}

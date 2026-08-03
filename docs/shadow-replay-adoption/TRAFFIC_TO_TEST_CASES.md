@@ -1,197 +1,87 @@
-# Traffic to Test Cases
+# Traffic to Replay Fixtures
 
-This document describes the upstream half of the AI test platform: converting production-like traffic into replayable test seeds.
-
-The first reference implementation is `fpr-fprtckt`:
-
-- workflow: `.github/workflows/generate-shadow-replay-cases.yml`
-- generator: `.github/scripts/generate-shadow-cases.py`
-- output: `service-test/src/test/java/fprtckt/shadowReplay/test-cases.json`
-- payloads: `service-test/src/test/java/fprtckt/shadowReplay/requests/`
+This document defines the current traffic-recording contract. It applies to
+the reusable generator template and the fprtckt reference implementation.
 
 ## Pipeline
 
 ```text
-traffic source
-  -> fetch logs/requests
-  -> extract JSON-RPC body
-  -> extract endpoint path
-  -> deduplicate payloads
-  -> sample per endpoint/method/scenario
-  -> write request payload files
-  -> merge test-cases.json
-  -> open auto PR
+Datadog staging logs
+  -> "Received JSON-RPC request" search
+  -> extract body, path, method, trace ID
+  -> reject unmapped paths
+  -> deduplicate canonical payloads
+  -> bounded sampling by endpoint/method or scenario
+  -> request JSON files + test-cases.json
+  -> reviewable PR
 ```
 
-## Current fprtckt Workflow
+## Required Log Fields
 
-`generate-shadow-replay-cases.yml` runs weekly and manually:
+The service must emit these in its staging request log:
 
-```yaml
-on:
-  schedule:
-    - cron: "0 2 * * 0"
-  workflow_dispatch:
-```
+- JSON-RPC body containing `method`;
+- HTTP URL or path;
+- service name and `env:staging` tags;
+- trace ID when available.
 
-It calls:
+If the URL is absent, the generator cannot safely route a recorded request and
+should fail rather than guess a target endpoint.
 
-```bash
-python .github/scripts/generate-shadow-cases.py \
-  --service fprtckt \
-  --mode datadog \
-  --endpoint /calculate/connecting/agentfare \
-  --cases-per-method 30 \
-  --max-traces 500 \
-  --lookback 14d \
-  --output service-test/src/test/java
-```
+## Endpoint Mapping Is the Allowlist
 
-Then it checks for changes under:
-
-```text
-service-test/src/test/java/fprtckt/shadowReplay/
-```
-
-If cases changed, it creates or updates:
-
-```text
-auto/shadow-replay-cases
-```
-
-and opens a PR to `master`.
-
-## Supported Source Modes
-
-The fprtckt generator has two modes.
-
-### Datadog Direct Mode
-
-This is the active weekly workflow mode.
-
-Inputs:
-
-- `DD_API_KEY`
-- `DD_APP_KEY`
-- `--service`
-- `--endpoint`
-- `--lookback`
-- `--max-traces`
-- `--cases-per-method`
-
-Query shape:
-
-```text
-service:<service> env:staging "Received JSON-RPC request" "<endpoint>"
-```
-
-The generator calls Datadog Log Search API:
-
-```text
-POST https://api.<dd-site>/api/v2/logs/events/search
-```
-
-It extracts:
-
-- JSON-RPC body from `attributes.attributes.body`
-- endpoint path from `url`, `http.url_details.path`, or `uri`
-- trace id from `dd.trace_id`, `trace_id`, or tags
-
-### TQS Proxy Mode
-
-This is older compatibility mode.
-
-The script uses TQS staging endpoints:
-
-```text
-https://auto-generate-service-test.tqs.staging-traveloka.com/getFullMapping
-https://auto-generate-service-test.tqs.staging-traveloka.com/getDatadogRequest
-```
-
-It first discovers endpoint/method mapping, then asks TQS for representative Datadog requests.
-
-## Sampling Strategy
-
-The fprtckt direct mode does more than random sampling:
-
-1. Fetch up to 10 pages of logs, 100 logs per page.
-2. Group logs by trace id.
-3. Prefer multi-request traces first.
-4. Deduplicate by canonical JSON payload.
-5. Limit samples by `--cases-per-method`.
-6. For `/calculate/connecting/agentfare`, derive scenario-aware keys from business shape.
-
-The scenario-aware key prevents high-volume traffic with tiny ID differences from crowding out useful business variation. The fprtckt key includes dimensions such as:
-
-- calculation mode
-- currency
-- passenger mix
-- locale
-- UI
-- profile group/product/name
-- provider and fulfillment
-- ticket option type/name
-- route and segment count
-- origin/destination
-- airlines/subclasses
-- fare presence
-
-Other services should define their own scenario key only when plain endpoint/method grouping loses important behavior coverage.
-
-## Output Contract
-
-The generator writes request payloads to:
-
-```text
-service-test/src/test/java/<service>/shadowReplay/requests/<endpoint>/<case>-request.json
-```
-
-It writes or merges index entries into:
-
-```text
-service-test/src/test/java/<service>/shadowReplay/test-cases.json
-```
-
-Example:
+`endpoint-mapping.json` maps a fixture directory to its HTTP path:
 
 ```json
 {
-  "endpoint": "connectingREST",
-  "testCase": "calculateConnectingAgentFare_1_ab12cd34",
-  "apiPath": "/calculate/connecting/agentfare",
-  "requestPath": "classpath:fprtckt/shadowReplay/requests/agentfare/calculateConnectingAgentFare_1_ab12cd34-request.json",
-  "scenario": "currency=SGD|pax=adult1|provider=amadeus"
+  "quote": "/v1/quote",
+  "search": "/v1/search"
 }
 ```
 
-The replay runner consumes this format directly.
+The generator searches all matching JSON-RPC logs. It accepts only paths in
+this mapping and reports every discovered unmapped path in one error. This
+allows new production-like traffic to be visible without silently replaying
+unknown or unsafe APIs.
 
-## Auto PR Contract
+Do not use a hard-coded Datadog URL filter as the primary allowlist. It hides
+new endpoints and gives the false impression that traffic is absent.
 
-The generation workflow should:
+## Sampling
 
-- run on a schedule and via manual dispatch
-- write only replay seed files
-- check whether generated files changed
-- create/update a stable branch, for example `auto/shadow-replay-cases`
-- open a PR with generation date and case count
-- optionally enable auto-merge
+The baseline policy is a bounded number of distinct payloads per
+`(apiPath, method)`. Canonical JSON deduplication removes requests that differ
+only in formatting.
 
-Minimum permissions:
+For a high-volume endpoint whose business shape matters, implement a
+scenario key. Sample independently inside each scenario so frequent requests
+do not crowd out rare, relevant variants. Fprtckt does this for agentfare.
 
-```yaml
-permissions:
-  contents: write
-  pull-requests: write
+Keep all limits finite. Large fixture sets slow PR replay and make results
+harder to review.
+
+## Output
+
+The generator writes only these paths:
+
+```text
+service-test/src/test/java/<resource-package>/shadowReplay/test-cases.json
+service-test/src/test/java/<resource-package>/shadowReplay/requests/<endpoint>/
 ```
 
-## Adoption Checklist
+Each index entry must include the mapped `apiPath` and a valid classpath
+`requestPath`. The generator must retain existing fixtures rather than replace
+them with only the latest traffic window.
 
-- [ ] choose traffic source: Datadog direct, TQS proxy, S3 capture, VPC mirror, existing service-test corpus
-- [ ] define endpoint filter
-- [ ] define sampling limits
-- [ ] define service-specific scenario key only if needed
-- [ ] sanitize sensitive fields before writing payloads
-- [ ] verify every generated `requestPath` exists
-- [ ] keep generated PR scoped to `shadowReplay/test-cases.json` and `shadowReplay/requests/`
-- [ ] do not auto-update assertions from generated traffic
+## Data and Safety Review
+
+Before merging a generation PR:
+
+- sanitize secrets, tokens, and inappropriate personal data at the generator;
+- confirm every request is non-mutating or has strong isolation;
+- verify the payload can execute without an interactive user session;
+- review unexpected endpoint discoveries and either map or deliberately skip
+  them.
+
+See [`STEP_BY_STEP_GUIDE.md`](STEP_BY_STEP_GUIDE.md) for the full setup and
+[`TROUBLESHOOTING.md`](TROUBLESHOOTING.md) for common failures.
