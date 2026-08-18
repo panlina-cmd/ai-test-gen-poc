@@ -1,0 +1,7 @@
+{
+  "allowed_hosts": [
+    "github.com",
+    "traveloka.sg.larksuite.com",
+    "ap-southeast-1.console.aws.amazon.com"
+  ]
+}

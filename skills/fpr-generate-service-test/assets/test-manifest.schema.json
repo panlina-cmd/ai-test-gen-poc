@@ -1,0 +1,236 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/traveloka/fpr-cortex/schemas/service-test-manifest-v1.1.json",
+  "title": "FPR generated Service Test manifest 1.1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "implementationPr",
+    "requirementUrl",
+    "generatedBy",
+    "testCases",
+    "prerequisites",
+    "blockedRequirements",
+    "promotion"
+  ],
+  "properties": {
+    "schemaVersion": {"enum": ["1.0.0", "1.1.0"]},
+    "implementationPr": {"type": "integer", "minimum": 1},
+    "requirementUrl": {"type": "string", "format": "uri"},
+    "generatedBy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["runtime", "skill", "skillVersion"],
+      "properties": {
+        "runtime": {"const": "LOCAL_CODEX"},
+        "skill": {"const": "fpr-generate-service-test"},
+        "skillVersion": {"type": "string", "minLength": 1}
+      }
+    },
+    "testCases": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "title", "requirementIds", "execution", "prerequisiteIds"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^TC-[0-9]{3,}$"},
+          "title": {"type": "string", "minLength": 1},
+          "feature": {"type": "string", "minLength": 1},
+          "scenario": {"type": "string", "minLength": 1},
+          "requirementIds": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+          "execution": {"enum": ["AUTOMATED", "MANUAL"]},
+          "readiness": {"enum": ["READY", "BLOCKED", "PENDING_EVIDENCE"]},
+          "phaseId": {"type": "string", "pattern": "^PHASE-[0-9]{3,}$"},
+          "manualContract": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["owner", "precondition", "actions", "oracle", "requiredEvidence", "evidenceDestination", "cleanup"],
+            "properties": {
+              "owner": {"enum": ["DEV", "QA", "SERVICE_OWNER"]},
+              "precondition": {"type": "string", "minLength": 1},
+              "actions": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+              "oracle": {"type": "string", "minLength": 1},
+              "requiredEvidence": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+              "evidenceDestination": {"type": "string", "minLength": 1},
+              "cleanup": {"type": "string", "minLength": 1}
+            }
+          },
+          "prerequisiteIds": {"type": "array", "items": {"type": "string", "pattern": "^PRE-[0-9]{3,}$"}}
+        },
+        "allOf": [
+          {
+            "if": {"properties": {"execution": {"const": "AUTOMATED"}}},
+            "then": {"required": ["feature", "scenario"]}
+          },
+          {
+            "if": {"properties": {"execution": {"const": "MANUAL"}}},
+            "then": {"required": ["readiness", "manualContract"], "properties": {"readiness": {"const": "PENDING_EVIDENCE"}}}
+          },
+          {
+            "if": {"properties": {"readiness": {"const": "BLOCKED"}}},
+            "then": {"required": ["phaseId"], "properties": {"execution": {"const": "AUTOMATED"}}}
+          }
+        ]
+      }
+    },
+    "prerequisites": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "type", "description", "setupMode", "environment", "scope", "requiredState", "automationMechanism", "verifier", "cleanup"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^PRE-[0-9]{3,}$"},
+          "phaseId": {"type": "string", "pattern": "^PHASE-[0-9]{3,}$"},
+          "type": {"enum": ["FEATURE_CONTROL", "RULE_CONFIG", "REDIS", "COMPETITOR_DATA", "DOWNSTREAM_MOCK", "OTHER"]},
+          "description": {"type": "string", "minLength": 1},
+          "setupMode": {"enum": ["AUTO", "MANUAL"]},
+          "environment": {"type": "string", "minLength": 1},
+          "scope": {"type": "string", "minLength": 1},
+          "requiredState": {"type": "string", "minLength": 1},
+          "automationMechanism": {"enum": ["REPOSITORY_FIXTURE", "IDEMPOTENT_SETUP_API", "ISOLATED_SCOPE", "SHARED_EXISTING_STATE", "NONE"]},
+          "verifier": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "type": {"enum": ["KARATE_CASE", "HTTP_GET"]},
+              "caseId": {"type": "string", "pattern": "^PRE-[0-9]{3,}$"},
+              "feature": {"type": "string", "minLength": 1},
+              "scenario": {"type": "string", "minLength": 1},
+              "endpoint": {"type": "string", "minLength": 1},
+              "assertion": {"type": "string", "minLength": 1}
+            },
+            "oneOf": [
+              {
+                "required": ["type", "caseId", "feature", "scenario"],
+                "properties": {"type": {"const": "KARATE_CASE"}}
+              },
+              {
+                "required": ["type", "endpoint", "assertion"],
+                "properties": {"type": {"const": "HTTP_GET"}}
+              }
+            ]
+          },
+          "manualAction": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["owner", "url", "retryCommand"],
+            "properties": {
+              "owner": {"enum": ["DEV", "QA", "SERVICE_OWNER"]},
+              "url": {"type": "string", "format": "uri"},
+              "instruction": {"type": "string", "minLength": 1},
+              "originalState": {"type": "string", "minLength": 1},
+              "requiredState": {"type": "string", "minLength": 1},
+              "steps": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+              "readback": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["type", "endpoint", "assertion"],
+                "properties": {
+                  "type": {"const": "HTTP_GET"},
+                  "endpoint": {"type": "string", "minLength": 1},
+                  "assertion": {"type": "string", "minLength": 1}
+                }
+              },
+              "retryCommand": {"const": "gatekeeper/test"},
+              "evidenceDestination": {"type": "string", "minLength": 1}
+            }
+          },
+          "cleanup": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["required", "instruction", "verifier"],
+            "properties": {
+              "required": {"type": "boolean"},
+              "instruction": {"type": "string", "minLength": 1},
+              "verifier": {"type": "string", "minLength": 1}
+            }
+          }
+        },
+        "allOf": [
+          {
+            "if": {"properties": {"setupMode": {"const": "MANUAL"}}},
+            "then": {
+              "required": ["manualAction"],
+              "properties": {
+                "cleanup": {"properties": {"required": {"const": true}}}
+              }
+            }
+          }
+        ]
+      }
+    },
+    "blockedRequirements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["requirementId", "reason", "owner"],
+        "properties": {
+          "requirementId": {"type": "string", "minLength": 1},
+          "reason": {"type": "string", "minLength": 1},
+          "owner": {"enum": ["DEV", "QA", "SERVICE_OWNER"]}
+        }
+      }
+    },
+    "promotion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["target", "eligible", "mechanism", "rationale"],
+      "properties": {
+        "target": {"enum": ["TEMPORARY_VALIDATION", "PERMANENT_REGRESSION"]},
+        "eligible": {"type": "boolean"},
+        "mechanism": {"enum": ["REPOSITORY_FIXTURE", "IDEMPOTENT_SETUP_API", "ISOLATED_SCOPE", "NONE"]},
+        "rationale": {"type": "string", "minLength": 1}
+      },
+      "allOf": [
+        {
+          "if": {"properties": {"eligible": {"const": true}}},
+          "then": {
+            "properties": {
+              "target": {"const": "PERMANENT_REGRESSION"},
+              "mechanism": {"enum": ["REPOSITORY_FIXTURE", "IDEMPOTENT_SETUP_API", "ISOLATED_SCOPE"]}
+            }
+          }
+        }
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"prerequisites": {"contains": {"properties": {"setupMode": {"const": "MANUAL"}}}}}},
+      "then": {"properties": {"promotion": {"properties": {"eligible": {"const": false}}}}}
+    },
+    {
+      "if": {
+        "properties": {
+          "prerequisites": {
+            "contains": {
+              "required": ["automationMechanism"],
+              "properties": {
+                "automationMechanism": {"enum": ["SHARED_EXISTING_STATE", "NONE"]}
+              }
+            }
+          }
+        }
+      },
+      "then": {"properties": {"promotion": {"properties": {"eligible": {"const": false}}}}}
+    },
+    {
+      "if": {
+        "properties": {
+          "testCases": {
+            "contains": {
+              "required": ["execution"],
+              "properties": {"execution": {"const": "MANUAL"}}
+            }
+          }
+        }
+      },
+      "then": {"properties": {"promotion": {"properties": {"eligible": {"const": false}}}}}
+    }
+  ]
+}

@@ -1,0 +1,71 @@
+{
+  "schemaVersion": "1.1.0",
+  "implementationPr": 1827,
+  "requirementUrl": "https://traveloka.sg.larksuite.com/wiki/example",
+  "generatedBy": {
+    "runtime": "LOCAL_CODEX",
+    "skill": "fpr-generate-service-test",
+    "skillVersion": "0.6.0"
+  },
+  "testCases": [
+    {
+      "id": "TC-001",
+      "title": "Feature-controlled pricing behavior is applied",
+      "feature": "service-test/ai-generated/pr-1827/pricing.feature",
+      "scenario": "Feature-controlled pricing behavior is applied",
+      "requirementIds": ["REQ-7"],
+      "execution": "AUTOMATED",
+      "readiness": "BLOCKED",
+      "phaseId": "PHASE-001",
+      "prerequisiteIds": ["PRE-001"]
+    }
+  ],
+  "prerequisites": [
+    {
+      "id": "PRE-001",
+      "phaseId": "PHASE-001",
+      "type": "FEATURE_CONTROL",
+      "description": "The staging feature control must enable the target branch.",
+      "setupMode": "MANUAL",
+      "environment": "staging",
+      "scope": "isolated test identifier",
+      "requiredState": "enabled=true",
+      "automationMechanism": "SHARED_EXISTING_STATE",
+      "verifier": {
+        "type": "KARATE_CASE",
+        "caseId": "PRE-001",
+        "feature": "service-test/ai-generated/pr-1827/verify-prerequisites.feature",
+        "scenario": "Required feature control is enabled"
+      },
+      "manualAction": {
+        "owner": "DEV",
+        "url": "https://tool.fpr.staging-traveloka.com/feature-control",
+        "originalState": "enabled=false",
+        "requiredState": "enabled=true",
+        "steps": [
+          "Capture the current isolated-scope value.",
+          "Enable the documented isolated staging scope."
+        ],
+        "readback": {
+          "type": "HTTP_GET",
+          "endpoint": "https://tool.fpr.staging-traveloka.com/api/feature-control/example",
+          "assertion": "response.enabled == true"
+        },
+        "retryCommand": "gatekeeper/test",
+        "evidenceDestination": "AI Service Test Gate PR comment"
+      },
+      "cleanup": {
+        "required": true,
+        "instruction": "Restore the original staging value after the temporary validation.",
+        "verifier": "Confirm the original value is visible in FPRTool."
+      }
+    }
+  ],
+  "blockedRequirements": [],
+  "promotion": {
+    "target": "PERMANENT_REGRESSION",
+    "eligible": false,
+    "mechanism": "NONE",
+    "rationale": "Shared staging configuration still requires a manual change."
+  }
+}

@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://traveloka.com/fpr/automation-test/test-run-handoff.schema.json",
+  "title": "FPR TestRunHandoff",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "work_item",
+    "context_bundle",
+    "test_document",
+    "test_pr",
+    "repository",
+    "head_commit",
+    "test_manifest",
+    "case_ids"
+  ],
+  "properties": {
+    "schema_version": {"const": "1.0"},
+    "work_item": {"type": "string", "pattern": "^https://[^\\s]+$"},
+    "context_bundle": {
+      "type": "object",
+      "required": ["uri", "sha256"],
+      "properties": {
+        "uri": {"type": "string", "pattern": "^https://[^\\s]+$"},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      },
+      "additionalProperties": false
+    },
+    "test_document": {
+      "type": "object",
+      "required": ["uri", "revision", "sha256"],
+      "properties": {
+        "uri": {"type": "string", "pattern": "^https://[^\\s]+$"},
+        "revision": {"type": "integer", "minimum": 1},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      },
+      "additionalProperties": false
+    },
+    "test_pr": {"type": "string", "pattern": "^https://"},
+    "repository": {"type": "string", "minLength": 1},
+    "head_commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "test_manifest": {
+      "type": "object",
+      "required": ["path", "sha256"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      },
+      "additionalProperties": false
+    },
+    "case_ids": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {"type": "string", "pattern": "^TC-[0-9]{3}$"}
+    }
+  },
+  "additionalProperties": false
+}

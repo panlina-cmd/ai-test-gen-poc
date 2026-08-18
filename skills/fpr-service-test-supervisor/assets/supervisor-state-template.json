@@ -1,0 +1,35 @@
+{
+  "schema_version": "supervisor-state-v1",
+  "run_key": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "work_item": {
+    "url": "https://project.larksuite.com/fpr/space/detail/13556239",
+    "id": "13556239",
+    "revision": "2026-08-17T08:00:00+08:00"
+  },
+  "target": {
+    "repository": "traveloka/fpr-fprcoin",
+    "commit": "cccccccccccccccccccccccccccccccccccccccc",
+    "pr_url": null
+  },
+  "workflow_version": "1.0.0",
+  "current_stage": "COLLECT_CONTEXT",
+  "status": "RUNNING",
+  "attempt": 1,
+  "started_at": "2026-08-17T09:00:00+08:00",
+  "updated_at": "2026-08-17T09:00:00+08:00",
+  "active_session": {
+    "session_id": "session-collect-context-1",
+    "worker": "CONTEXT",
+    "stage": "COLLECT_CONTEXT",
+    "attempt": 1,
+    "lifecycle": "LAUNCHING",
+    "worker_request_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "started_at": "2026-08-17T09:00:00+08:00",
+    "updated_at": "2026-08-17T09:00:00+08:00",
+    "external_wait": null
+  },
+  "stage_history": [],
+  "failure": null,
+  "resume": null,
+  "notification": null
+}

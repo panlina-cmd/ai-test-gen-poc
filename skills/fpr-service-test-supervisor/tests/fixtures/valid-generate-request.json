@@ -1,0 +1,40 @@
+{
+  "schema_version": "worker-request-v1",
+  "run_key": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "request_id": "generate-test-attempt-1",
+  "worker": "TESTGEN",
+  "stage": "GENERATE_TEST",
+  "attempt": 1,
+  "skill": "fpr-generate-service-test",
+  "target": {
+    "repository": "traveloka/fpr-fprtckt",
+    "commit": "cccccccccccccccccccccccccccccccccccccccc",
+    "pr_url": "https://github.com/traveloka/fpr-fprtckt/pull/1"
+  },
+  "input_artifacts": [
+    {
+      "type": "context_bundle",
+      "uri": "https://example.test/context-bundle.json",
+      "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "commit": "cccccccccccccccccccccccccccccccccccccccc"
+    },
+    {
+      "type": "context_handoff",
+      "uri": "https://example.test/context-handoff.json",
+      "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "commit": "cccccccccccccccccccccccccccccccccccccccc"
+    }
+  ],
+  "expected_outputs": ["test_document", "test_pr", "test_run_handoff", "worker_result"],
+  "session_policy": {
+    "clean_session": true,
+    "pass_conversation": false,
+    "allowed_mutations": ["CREATE_DURABLE_ARTIFACT", "CREATE_TEST_PR"]
+  },
+  "pre_ci_policy": {
+    "mode": "BEST_EFFORT",
+    "adapter": "AUTO",
+    "skip_reason": null
+  },
+  "resume": null
+}

@@ -1,0 +1,38 @@
+{
+  "schemaVersion": "1.1.0",
+  "workItemId": "12261284",
+  "targetCommit": "215a44486d4789957f966afc7dc9c16c90143715",
+  "verificationLevel": "STATIC_ONLY",
+  "deterministicChecks": [
+    {
+      "id": "KARATE_PARSE_AND_DISCOVERY",
+      "status": "PASS",
+      "evidence": ["report:service-test-testClasses"]
+    },
+    {
+      "id": "FPRTCKT_GENERATED_ARTIFACT_INSPECTION",
+      "status": "PASS",
+      "evidence": ["report:inspect-fprtckt-generated-feature"]
+    }
+  ],
+  "cases": [
+    {
+      "id": "TC-001",
+      "intentIds": ["TI-001"],
+      "dimensions": {
+        "requirementEvidence": {"level": "HIGH", "evidence": ["context:AC-001"]},
+        "codePath": {"level": "HIGH", "evidence": ["code:AutopilotCompetitorFarePrefetchServiceImpl"]},
+        "fixtureTrigger": {"level": "HIGH", "evidence": ["fixture:eligible-direct-fare"]},
+        "expectedResult": {"level": "MEDIUM", "evidence": ["derivation:effective-selection-config"]},
+        "executability": {"level": "MEDIUM", "evidence": ["report:scenario-discovery"]}
+      },
+      "findingCodes": []
+    }
+  ],
+  "withheldIntents": [],
+  "metrics": {
+    "durationSeconds": 480,
+    "inputTokens": 12000,
+    "outputTokens": 3500
+  }
+}

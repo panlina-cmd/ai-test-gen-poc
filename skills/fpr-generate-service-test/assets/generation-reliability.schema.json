@@ -1,0 +1,144 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://traveloka.com/fpr/automation-test/generation-reliability.schema.json",
+  "title": "Generation Reliability Assessment",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "workItemId", "targetCommit", "verificationLevel", "deterministicChecks", "cases", "withheldIntents", "metrics"],
+  "properties": {
+    "schemaVersion": {"const": "1.1.0"},
+    "workItemId": {"type": "string", "minLength": 1},
+    "targetCommit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "verificationLevel": {"enum": ["STATIC_ONLY", "TARGETED_RUNTIME_PASS", "FORMAL_CI_PASS"]},
+    "deterministicChecks": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "status", "evidence"],
+        "properties": {
+          "id": {"type": "string", "minLength": 1},
+          "status": {"const": "PASS"},
+          "evidence": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}}
+        }
+      }
+    },
+    "cases": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "intentIds", "dimensions", "findingCodes"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^TC-[0-9]{3,}$"},
+          "intentIds": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {"type": "string", "pattern": "^TI-[0-9]{3,}$"}
+          },
+          "dimensions": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["requirementEvidence", "codePath", "fixtureTrigger", "expectedResult", "executability"],
+            "properties": {
+              "requirementEvidence": {"$ref": "#/$defs/confidence"},
+              "codePath": {"$ref": "#/$defs/confidence"},
+              "fixtureTrigger": {"$ref": "#/$defs/confidence"},
+              "expectedResult": {"$ref": "#/$defs/confidence"},
+              "executability": {"$ref": "#/$defs/confidence"}
+            }
+          },
+          "findingCodes": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}}
+        }
+      }
+    },
+    "withheldIntents": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["intentId", "requirementIds", "risk", "scope", "reasonCode", "dimensions", "oracleSlices", "withholdAudit"],
+        "properties": {
+          "intentId": {"type": "string", "pattern": "^TI-[0-9]{3,}$"},
+          "requirementIds": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {"type": "string", "minLength": 1}
+          },
+          "risk": {"enum": ["P0", "P1", "P2"]},
+          "scope": {"enum": ["IN_SCOPE", "OUT_OF_SCOPE"]},
+          "reasonCode": {"enum": ["MISSING_CONTEXT", "CONTRADICTORY_EVIDENCE", "INSUFFICIENT_EVIDENCE", "FIXTURE_NOT_PROVEN", "EXPECTED_RESULT_NOT_PROVEN"]},
+          "dimensions": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["requirementEvidence", "codePath", "fixtureTrigger", "expectedResult", "executability"],
+            "properties": {
+              "requirementEvidence": {"$ref": "#/$defs/confidence"},
+              "codePath": {"$ref": "#/$defs/confidence"},
+              "fixtureTrigger": {"$ref": "#/$defs/confidence"},
+              "expectedResult": {"$ref": "#/$defs/confidence"},
+              "executability": {"$ref": "#/$defs/confidence"}
+            }
+          },
+          "oracleSlices": {
+            "type": "array",
+            "minItems": 1,
+            "items": {"$ref": "#/$defs/oracleSlice"}
+          },
+          "withholdAudit": {"$ref": "#/$defs/withholdAudit"}
+        }
+      }
+    },
+    "metrics": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["durationSeconds", "inputTokens", "outputTokens"],
+      "properties": {
+        "durationSeconds": {"type": "integer", "minimum": 0},
+        "inputTokens": {"type": "integer", "minimum": 0},
+        "outputTokens": {"type": "integer", "minimum": 0}
+      }
+    }
+  },
+  "$defs": {
+    "confidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["level", "evidence"],
+      "properties": {
+        "level": {"enum": ["HIGH", "MEDIUM", "LOW"]},
+        "evidence": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}}
+      }
+    },
+    "oracleSlice": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "outcome", "observable", "confidence", "evidence", "disposition"],
+      "properties": {
+        "id": {"type": "string", "minLength": 1},
+        "outcome": {"type": "string", "minLength": 1},
+        "observable": {"type": "string", "minLength": 1},
+        "confidence": {"const": "LOW"},
+        "evidence": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+        "disposition": {"const": "WITHHELD_LOW_CONFIDENCE"}
+      }
+    },
+    "withholdAudit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["inspectedFixtures", "attemptedTriggers", "attemptedOracles", "automationBlocker", "owner", "unblockCondition"],
+      "properties": {
+        "inspectedFixtures": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+        "attemptedTriggers": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+        "attemptedOracles": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}},
+        "automationBlocker": {"type": "string", "minLength": 1},
+        "owner": {"type": "string", "minLength": 1},
+        "unblockCondition": {"type": "string", "minLength": 1}
+      }
+    }
+  }
+}

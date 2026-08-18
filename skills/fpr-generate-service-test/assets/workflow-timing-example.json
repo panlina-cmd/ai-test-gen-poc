@@ -1,0 +1,109 @@
+{
+  "schema_version": "1.2",
+  "run_key": "13556239:r1:stg-v1:0.4.1",
+  "cycle_id": "cycle-001",
+  "cycle_type": "NORMAL",
+  "parent_cycle_id": null,
+  "parent_published_at": null,
+  "parent_cycle_evidence": null,
+  "failure_classification": null,
+  "restart_stage": null,
+  "triggered_at": "2026-08-13T09:00:00+08:00",
+  "terminal_at": "2026-08-13T09:25:00+08:00",
+  "terminal_result": "COMPLETED",
+  "trigger_to_terminal_seconds": 1500,
+  "collection_orchestration": {
+    "source_groups": ["CONTEXT", "CODE", "RISK"],
+    "mode": "PARALLEL",
+    "fallback_code": null,
+    "fallback_reason": null,
+    "external_writer": "SUPERVISOR"
+  },
+  "stages": [
+    {
+      "stage": "COLLECT_CONTEXT",
+      "started_at": "2026-08-13T09:00:00+08:00",
+      "ended_at": "2026-08-13T09:04:00+08:00",
+      "duration_seconds": 240,
+      "status": "COMPLETED"
+    },
+    {
+      "stage": "DESIGN_TEST",
+      "started_at": "2026-08-13T09:04:00+08:00",
+      "ended_at": "2026-08-13T09:06:30+08:00",
+      "duration_seconds": 150,
+      "status": "COMPLETED"
+    },
+    {
+      "stage": "GENERATE_TEST",
+      "started_at": "2026-08-13T09:06:30+08:00",
+      "ended_at": "2026-08-13T09:12:00+08:00",
+      "duration_seconds": 330,
+      "status": "COMPLETED"
+    },
+    {
+      "stage": "EXECUTE_TEST",
+      "started_at": "2026-08-13T09:12:00+08:00",
+      "ended_at": "2026-08-13T09:22:00+08:00",
+      "duration_seconds": 600,
+      "status": "COMPLETED"
+    },
+    {
+      "stage": "EVALUATE",
+      "started_at": "2026-08-13T09:22:00+08:00",
+      "ended_at": "2026-08-13T09:25:00+08:00",
+      "duration_seconds": 180,
+      "status": "TERMINAL"
+    }
+  ],
+  "workers": [
+    {
+      "worker_type": "CONTEXT",
+      "model_class": "FAST",
+      "started_at": "2026-08-13T09:00:00+08:00",
+      "ended_at": "2026-08-13T09:03:20+08:00",
+      "outcome": "COMPLETED",
+      "queue_seconds": 5,
+      "tool_seconds": 160,
+      "model_seconds": 35,
+      "duration_seconds": 200
+    },
+    {
+      "worker_type": "CODE",
+      "model_class": "FAST",
+      "started_at": "2026-08-13T09:00:05+08:00",
+      "ended_at": "2026-08-13T09:03:05+08:00",
+      "outcome": "COMPLETED",
+      "queue_seconds": 5,
+      "tool_seconds": 145,
+      "model_seconds": 30,
+      "duration_seconds": 180
+    },
+    {
+      "worker_type": "RISK",
+      "model_class": "FAST",
+      "started_at": "2026-08-13T09:00:00+08:00",
+      "ended_at": "2026-08-13T09:01:30+08:00",
+      "outcome": "COMPLETED",
+      "queue_seconds": 5,
+      "tool_seconds": 65,
+      "model_seconds": 20,
+      "duration_seconds": 90
+    }
+  ],
+  "ci": {
+    "formal_attempts": 1,
+    "queue_seconds": 120,
+    "execution_seconds": 480
+  },
+  "publication": {
+    "writeback_seconds": 120,
+    "notification_seconds": 20
+  },
+  "sources": {
+    "fetched": 8,
+    "reused": 2
+  },
+  "model_classes_used": ["FAST", "REASONING", "NONE"],
+  "model_escalations": 1
+}

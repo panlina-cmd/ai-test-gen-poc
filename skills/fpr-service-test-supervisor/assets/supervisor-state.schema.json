@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://traveloka.com/fpr/automation-test/supervisor-state.schema.json",
+  "title": "FPR Service Test Supervisor State",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "run_key", "work_item", "target", "workflow_version",
+    "current_stage", "status", "attempt", "started_at", "updated_at",
+    "active_session", "stage_history", "failure", "resume", "notification"
+  ],
+  "properties": {
+    "schema_version": {"const": "supervisor-state-v1"},
+    "run_key": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "work_item": {"type": "object"},
+    "target": {"type": "object"},
+    "workflow_version": {"type": "string", "minLength": 1},
+    "current_stage": {"enum": ["COLLECT_CONTEXT", "GENERATE_TEST", "EXECUTE_TEST", "EVALUATE", "CLOSE"]},
+    "status": {"enum": ["RUNNING", "AWAITING_NEXT_STAGE", "NEEDS_INPUT", "COMPLETED", "FAILED"]},
+    "attempt": {"type": "integer", "minimum": 1, "maximum": 3},
+    "started_at": {"type": "string", "format": "date-time"},
+    "updated_at": {"type": "string", "format": "date-time"},
+    "active_session": {
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "session_id", "worker", "stage", "attempt", "lifecycle",
+            "worker_request_sha256", "started_at", "updated_at", "external_wait"
+          ],
+          "properties": {
+            "session_id": {"type": "string", "minLength": 1},
+            "worker": {"enum": ["CONTEXT", "TESTGEN", "RUNNER"]},
+            "stage": {"enum": ["COLLECT_CONTEXT", "GENERATE_TEST", "EXECUTE_TEST", "EVALUATE"]},
+            "attempt": {"type": "integer", "minimum": 1, "maximum": 3},
+            "lifecycle": {"enum": ["LAUNCHING", "RUNNING", "WAITING_EXTERNAL"]},
+            "worker_request_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+            "started_at": {"type": "string", "format": "date-time"},
+            "updated_at": {"type": "string", "format": "date-time"},
+            "external_wait": {"type": ["string", "null"]}
+          }
+        }
+      ]
+    },
+    "stage_history": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "stage", "result", "attempt", "session_id", "worker_request_sha256",
+          "started_at", "finished_at", "worker_result_sha256", "evidence_sha256",
+          "checkpoint_key"
+        ],
+        "properties": {
+          "stage": {"enum": ["COLLECT_CONTEXT", "GENERATE_TEST", "EXECUTE_TEST", "EVALUATE", "CLOSE"]},
+          "result": {"type": "string", "minLength": 1},
+          "attempt": {"type": "integer", "minimum": 1, "maximum": 3},
+          "session_id": {"type": ["string", "null"]},
+          "worker_request_sha256": {"type": ["string", "null"], "pattern": "^[a-f0-9]{64}$"},
+          "started_at": {"type": "string", "format": "date-time"},
+          "finished_at": {"type": "string", "format": "date-time"},
+          "worker_result_sha256": {"type": ["string", "null"], "pattern": "^[a-f0-9]{64}$"},
+          "evidence_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+          "checkpoint_key": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+        },
+        "allOf": [
+          {
+            "if": {"properties": {"stage": {"const": "CLOSE"}}},
+            "then": {
+              "properties": {
+                "session_id": {"type": "null"},
+                "worker_request_sha256": {"type": "null"},
+                "worker_result_sha256": {"type": "null"}
+              }
+            },
+            "else": {
+              "properties": {
+                "session_id": {"type": "string", "minLength": 1},
+                "worker_request_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+                "worker_result_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"}
+              }
+            }
+          }
+        ]
+      }
+    },
+    "failure": {"type": ["object", "null"]},
+    "resume": {"type": ["object", "null"]},
+    "notification": {"type": ["object", "null"]}
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"status": {"const": "AWAITING_NEXT_STAGE"}}},
+      "then": {
+        "properties": {
+          "active_session": {"type": "null"},
+          "stage_history": {"minItems": 1}
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {"const": "RUNNING"},
+          "current_stage": {"enum": ["COLLECT_CONTEXT", "GENERATE_TEST", "EXECUTE_TEST", "EVALUATE"]}
+        }
+      },
+      "then": {"properties": {"active_session": {"type": "object"}}}
+    }
+  ]
+}

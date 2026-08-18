@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://traveloka.com/fpr/automation-test/worker-result.schema.json",
+  "title": "FPR Service Test Worker Result",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version", "run_key", "request_id", "session_id", "worker_request_sha256",
+    "worker", "stage", "result", "attempt", "started_at",
+    "finished_at", "input_bindings", "output_artifacts", "evidence_links",
+    "failure", "owner", "next_action", "publication_claims"
+  ],
+  "properties": {
+    "schema_version": {"const": "worker-result-v1"},
+    "run_key": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "request_id": {"type": "string", "minLength": 1},
+    "session_id": {"type": "string", "minLength": 1},
+    "worker_request_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "worker": {"enum": ["CONTEXT", "TESTGEN", "RUNNER"]},
+    "stage": {"enum": ["COLLECT_CONTEXT", "GENERATE_TEST", "EXECUTE_TEST", "EVALUATE"]},
+    "result": {"type": "string", "minLength": 1},
+    "attempt": {"type": "integer", "minimum": 1, "maximum": 3},
+    "started_at": {"type": "string", "format": "date-time"},
+    "finished_at": {"type": "string", "format": "date-time"},
+    "input_bindings": {
+      "type": "array", "minItems": 1,
+      "items": {"$ref": "#/$defs/artifact"}
+    },
+    "output_artifacts": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/artifact"}
+    },
+    "evidence_links": {
+      "type": "array", "items": {"type": "string", "pattern": "^https://"}
+    },
+    "failure": {
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object", "additionalProperties": false,
+          "required": ["classification", "reason", "owner", "next_action"],
+          "properties": {
+            "classification": {"enum": ["MISSING_CONTEXT", "TEST_DEFECT", "WEAK_INTENT", "WRONG_ORACLE", "PRODUCT_DEFECT", "ENVIRONMENT_FAILURE", "CONFIGURATION_FAILURE", "AGENT_FAILURE", "UNKNOWN"]},
+            "reason": {"type": "string", "minLength": 1},
+            "owner": {"type": "string", "minLength": 1},
+            "next_action": {"type": "string", "minLength": 1}
+          }
+        }
+      ]
+    },
+    "owner": {"type": "string", "minLength": 1},
+    "next_action": {"type": "string", "minLength": 1},
+    "publication_claims": {"type": "array", "maxItems": 0}
+  },
+  "$defs": {
+    "artifact": {
+      "type": "object", "additionalProperties": false,
+      "required": ["type", "uri", "sha256", "commit"],
+      "properties": {
+        "type": {"type": "string", "minLength": 1},
+        "uri": {"type": "string", "pattern": "^https://"},
+        "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "commit": {"type": "string", "pattern": "^[a-f0-9]{40}$"}
+      }
+    }
+  }
+}

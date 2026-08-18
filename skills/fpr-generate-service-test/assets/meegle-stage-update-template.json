@@ -1,0 +1,41 @@
+{
+  "workflow_version": "0.3.0",
+  "run_key": "13556239:r1:stg-v1:0.3.0",
+  "target_repository": "traveloka/fpr-cortex",
+  "target_commit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "stage": "COLLECT_CONTEXT",
+  "result": "CONTEXT_READY",
+  "gate": "PENDING",
+  "started_at": "2026-08-11T01:00:00Z",
+  "completed_at": "2026-08-11T01:03:00Z",
+  "test_document": null,
+  "artifacts": [
+    {
+      "type": "context_bundle",
+      "url": "https://github.com/traveloka/fpr-cortex/blob/example/context-bundle.md",
+      "sha256": "88fb5fff3380b1f280c32ab2279a7347426bddace6ebfb911dc54324cc60d9df"
+    },
+    {
+      "type": "context_handoff",
+      "url": "https://github.com/traveloka/fpr-cortex/blob/example/context-handoff.json",
+      "sha256": "60bf806688f3bba3e389b11b9b747fa932dae514aadd3c33904bab975d670121"
+    }
+  ],
+  "metrics": {
+    "requirement_clarity": 1.0,
+    "business_coverage": 1.0,
+    "engineering_mapping": 1.0,
+    "evidence_traceability": 1.0
+  },
+  "failure": null,
+  "resume": null,
+  "notification": null,
+  "next_action": {
+    "type": "ADVANCE",
+    "target_stage": "DESIGN_TEST",
+    "message": "Start a fresh Session B from the validated handoff."
+  },
+  "field_updates": {},
+  "evidence_hash": "e3d3b2e9db312fed0a7db1725e631d3f0664244ac76fa8907f706b5ccca2f04e",
+  "idempotency_key": "8771b32c038d195da9fee035bfeb5563155490962fbbdb71f358b343aed7086d"
+}

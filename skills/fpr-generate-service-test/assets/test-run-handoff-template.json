@@ -1,0 +1,11 @@
+{
+  "schema_version": "1.0",
+  "work_item": "<meegle-work-item-url-or-id>",
+  "context_bundle": {"uri": "<bundle-uri>", "sha256": "<64-lowercase-hex>"},
+  "test_document": {"uri": "<test-document-uri>", "revision": 1, "sha256": "<64-lowercase-hex>"},
+  "test_pr": "https://github.com/<org>/<repo>/pull/<number>",
+  "repository": "<org>/<repo>",
+  "head_commit": "<40-lowercase-hex>",
+  "test_manifest": {"path": ".gatekeeper/service-test/test-manifest.json", "sha256": "<64-lowercase-hex>"},
+  "case_ids": ["TC-001"]
+}
